@@ -145,15 +145,11 @@ def _open_ledger(
         provider.model,
         ledger_dir=options.ledger_dir,
         dry_run=options.dry_run,
-        max_files=options.max_files
-        if options.max_files is not None
-        else config.run.max_files,
+        max_files=options.max_files if options.max_files is not None else config.run.max_files,
     )
 
 
-def _queue(
-    candidates: list[Candidate], already_done: set[str], max_files: int
-) -> list[Candidate]:
+def _queue(candidates: list[Candidate], already_done: set[str], max_files: int) -> list[Candidate]:
     """Rank order, minus anything already decided, capped at max_files."""
     remaining = [c for c in candidates if str(c.path) not in already_done]
     return remaining[:max_files] if max_files > 0 else remaining

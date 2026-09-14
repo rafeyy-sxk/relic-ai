@@ -54,9 +54,7 @@ def _looks_like_a_test(path: Path) -> bool:
     return path.stem.startswith("test_") or path.stem.endswith("_test")
 
 
-def score_candidate(
-    path: Path, root: Path, config: ScannerConfig
-) -> tuple[Candidate | None, str]:
+def score_candidate(path: Path, root: Path, config: ScannerConfig) -> tuple[Candidate | None, str]:
     """Score one file. Returns `(None, reason)` when it is not a candidate."""
     metrics = measure(path)
     if not metrics.parseable:

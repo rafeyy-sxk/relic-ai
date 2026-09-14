@@ -146,9 +146,7 @@ def test_gate_two_stops_a_suite_that_catches_nothing(target: Path, tmp_path: Pat
     assert target.read_text() == before
 
 
-def test_gate_three_stops_a_refactor_that_changes_behaviour(
-    target: Path, tmp_path: Path
-) -> None:
+def test_gate_three_stops_a_refactor_that_changes_behaviour(target: Path, tmp_path: Path) -> None:
     """mock-naive drops a starting value. The safety net has to notice."""
     source = textwrap.dedent(
         """
@@ -186,16 +184,12 @@ def test_gate_four_stops_a_rewrite_that_improves_nothing(target: Path, tmp_path:
 def test_gate_four_can_be_switched_off(target: Path, tmp_path: Path) -> None:
     provider = ScriptedProvider(tests=_real_suite(target), refactor=REFACTORABLE)
 
-    result = refactor_file(
-        target, provider, make_config(tmp_path, require_complexity_drop=False)
-    )
+    result = refactor_file(target, provider, make_config(tmp_path, require_complexity_drop=False))
 
     assert result.outcome is Outcome.REFACTORED
 
 
-def test_unparseable_refactored_source_is_a_skip_not_a_write(
-    target: Path, tmp_path: Path
-) -> None:
+def test_unparseable_refactored_source_is_a_skip_not_a_write(target: Path, tmp_path: Path) -> None:
     provider = ScriptedProvider(tests=_real_suite(target), refactor="def broken(:\n")
     before = target.read_text()
 
@@ -214,9 +208,7 @@ def test_a_provider_failure_during_test_generation_is_an_error(
     assert "test generation failed" in result.detail
 
 
-def test_a_provider_failure_during_refactoring_is_an_error(
-    target: Path, tmp_path: Path
-) -> None:
+def test_a_provider_failure_during_refactoring_is_an_error(target: Path, tmp_path: Path) -> None:
     provider = ScriptedProvider(tests=_real_suite(target), refactor=None)
     result = refactor_file(target, provider, make_config(tmp_path))
     assert result.outcome is Outcome.ERROR
@@ -240,9 +232,7 @@ def test_an_unparseable_target_is_an_error(tmp_path: Path) -> None:
 
 def test_token_usage_from_both_calls_is_accumulated(target: Path, tmp_path: Path) -> None:
     provider = ScriptedProvider(tests=_real_suite(target), refactor=REFACTORABLE)
-    result = refactor_file(
-        target, provider, make_config(tmp_path, require_complexity_drop=False)
-    )
+    result = refactor_file(target, provider, make_config(tmp_path, require_complexity_drop=False))
     assert result.usage.prompt_tokens == 30
     assert result.usage.completion_tokens == 12
     assert result.usage.total_tokens == 42

@@ -43,6 +43,7 @@ from relic.sandbox import run_suite_against
 
 logger = get_logger(__name__)
 
+
 @dataclass(frozen=True)
 class PipelineOptions:
     """What a single-file run is allowed to do."""

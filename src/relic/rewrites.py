@@ -280,9 +280,7 @@ def _genexp(element: ast.expr, loop: ast.For) -> ast.GeneratorExp:
     return ast.GeneratorExp(elt=element, generators=[_comprehension(loop)])
 
 
-def _listcomp(
-    element: ast.expr, loop: ast.For, condition: ast.expr | None = None
-) -> ast.ListComp:
+def _listcomp(element: ast.expr, loop: ast.For, condition: ast.expr | None = None) -> ast.ListComp:
     return ast.ListComp(elt=element, generators=[_comprehension(loop, condition)])
 
 
