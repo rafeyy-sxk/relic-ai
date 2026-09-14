@@ -10,7 +10,13 @@ from relic.config import Config, EvalConfig, ProviderConfig, load_config
 from relic.evaluator import EvalRecord, save_record
 from relic.models import FileResult, MutationReport, Outcome, Usage
 from relic.reporting import render_outcome_breakdown, render_scorecard
-from relic.scorecard import apply_thresholds, explain, load_scores, score
+from relic.scorecard import (
+    apply_thresholds,
+    best_per_provider,
+    explain,
+    load_scores,
+    score,
+)
 
 WHEN = datetime(2026, 9, 14, tzinfo=UTC)
 
@@ -218,6 +224,33 @@ def test_the_table_renders_the_numbers_and_a_legend() -> None:
 def test_an_empty_scorecard_says_what_to_run() -> None:
     assert "Run `relic eval` first" in render_scorecard([])
     assert render_outcome_breakdown([]) == ""
+
+
+def test_a_provider_is_judged_on_its_best_model(tmp_path: Path) -> None:
+    """One weak model must not retire an adapter whose other model is fine."""
+    config = Config(
+        path=tmp_path / "relic.toml",
+        eval=EvalConfig(min_success_rate=0.6, min_samples=2),
+        providers={"groq": ProviderConfig(name="groq")},
+    )
+    weak = record_of("groq", [Outcome.ERROR] * 4)
+    weak.model = "weak-model"
+    strong = record_of("groq", [Outcome.REFACTORED] * 4)
+    strong.model = "strong-model"
+
+    decisions = apply_thresholds(config, [score(weak), score(strong)], now=WHEN)
+
+    assert decisions == []
+    assert config.providers["groq"].enabled is True
+
+
+def test_best_per_provider_keeps_one_row_each() -> None:
+    weak = record_of("groq", [Outcome.ERROR] * 4)
+    weak.model = "weak"
+    strong = record_of("groq", [Outcome.REFACTORED] * 4)
+    strong.model = "strong"
+    best = best_per_provider([score(weak), score(strong)])
+    assert [row.model for row in best] == ["strong"]
 
 
 def test_the_breakdown_shows_where_files_stopped() -> None:

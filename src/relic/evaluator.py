@@ -132,15 +132,26 @@ def run_eval(
     return record
 
 
-def record_path(results_dir: Path, provider: str) -> Path:
-    """Where a provider's most recent record lives."""
-    return results_dir / f"{provider}.json"
+def model_slug(model: str) -> str:
+    """A filesystem-safe form of a model id. Vendors put slashes in them."""
+    safe = "".join(char if char.isalnum() or char in "-._" else "-" for char in model)
+    return safe.strip("-") or "default"
+
+
+def record_path(results_dir: Path, provider: str, model: str) -> Path:
+    """Where one provider-and-model pair's most recent record lives.
+
+    Keyed on the model as well as the provider so several models from the same
+    provider can be compared side by side, which is the usual question: not
+    "is Groq any good" but "which of these three is worth the tokens".
+    """
+    return results_dir / f"{provider}__{model_slug(model)}.json"
 
 
 def save_record(record: EvalRecord, results_dir: Path) -> Path:
-    """Write a record, replacing that provider's previous one."""
+    """Write a record, replacing that provider and model's previous one."""
     results_dir.mkdir(parents=True, exist_ok=True)
-    path = record_path(results_dir, record.provider)
+    path = record_path(results_dir, record.provider, record.model)
     path.write_text(json.dumps(record.to_dict(), indent=2) + "\n", encoding="utf-8")
     return path
 

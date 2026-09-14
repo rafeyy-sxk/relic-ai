@@ -123,6 +123,20 @@ def load_scores(results_dir: Path) -> list[ProviderScore]:
     return scores
 
 
+def best_per_provider(scores: list[ProviderScore]) -> list[ProviderScore]:
+    """One row per provider: its strongest model.
+
+    A provider is judged on the best it can do, so one weak model does not
+    retire an adapter whose other models are fine.
+    """
+    best: dict[str, ProviderScore] = {}
+    for row in scores:
+        current = best.get(row.provider)
+        if current is None or row.success_rate > current.success_rate:
+            best[row.provider] = row
+    return [best[name] for name in sorted(best)]
+
+
 @dataclass(frozen=True)
 class Decision:
     """A provider being switched off, and the evidence for it."""
@@ -161,7 +175,7 @@ def apply_thresholds(
     minimum_samples = config.eval.min_samples
     decisions: list[Decision] = []
 
-    for row in scores:
+    for row in best_per_provider(scores):
         existing = config.provider(row.provider)
         if not existing.enabled:
             continue
@@ -179,8 +193,9 @@ def apply_thresholds(
             samples=row.attempted,
             date=stamp,
             reason=(
-                f"{row.refactored} of {row.attempted} corpus files cleared every gate "
-                f"({row.success_rate:.0%}), below the {threshold:.0%} threshold."
+                f"best model {row.model}: {row.refactored} of {row.attempted} corpus "
+                f"files cleared every gate ({row.success_rate:.0%}), below the "
+                f"{threshold:.0%} threshold."
             ),
         )
         config.providers[row.provider] = ProviderConfig(

@@ -14,6 +14,7 @@ from relic.evaluator import (
     corpus_files,
     load_record,
     load_records,
+    model_slug,
     run_eval,
     save_record,
 )
@@ -114,18 +115,35 @@ def test_a_record_round_trips_through_disk(corpus: Path, tmp_path: Path) -> None
     path = save_record(record, results_dir)
     reloaded = load_record(path)
 
-    assert path.name == "mock.json"
+    assert path.name == "mock__deterministic-rewrites.json"
     assert reloaded.provider == record.provider
     assert len(reloaded.results) == len(record.results)
     assert reloaded.results[0].mutation is not None
 
 
-def test_saving_replaces_a_providers_previous_record(corpus: Path, tmp_path: Path) -> None:
+def test_saving_replaces_that_provider_and_models_previous_record(
+    corpus: Path, tmp_path: Path
+) -> None:
     results_dir = tmp_path / "results"
     record = run_eval(build("mock", ProviderConfig(name="mock")), make_config(tmp_path), limit=1)
     save_record(record, results_dir)
     save_record(record, results_dir)
     assert len(list(results_dir.glob("*.json"))) == 1
+
+
+def test_two_models_from_one_provider_are_recorded_separately(tmp_path: Path) -> None:
+    results_dir = tmp_path / "results"
+    for model in ("openai/gpt-oss-120b", "openai/gpt-oss-20b"):
+        save_record(
+            EvalRecord(provider="groq", model=model, run_at="now", corpus="c", corpus_files=0),
+            results_dir,
+        )
+    names = sorted(p.name for p in results_dir.glob("*.json"))
+    assert names == ["groq__openai-gpt-oss-120b.json", "groq__openai-gpt-oss-20b.json"]
+    assert [r.model for r in load_records(results_dir)] == [
+        "openai/gpt-oss-120b",
+        "openai/gpt-oss-20b",
+    ]
 
 
 def test_records_are_loaded_sorted_by_provider(tmp_path: Path) -> None:
@@ -136,6 +154,11 @@ def test_records_are_loaded_sorted_by_provider(tmp_path: Path) -> None:
             results_dir,
         )
     assert [r.provider for r in load_records(results_dir)] == ["alpha", "zeta"]
+
+
+def test_a_model_id_with_a_slash_becomes_a_safe_filename() -> None:
+    assert model_slug("openai/gpt-oss-120b") == "openai-gpt-oss-120b"
+    assert model_slug("") == "default"
 
 
 def test_loading_from_a_missing_directory_is_empty(tmp_path: Path) -> None:
