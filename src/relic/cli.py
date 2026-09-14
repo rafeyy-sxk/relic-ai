@@ -16,7 +16,8 @@ import typer
 from relic import __version__
 from relic.config import Config, load_config, load_dotenv
 from relic.evaluator import EvalError, load_records, run_eval, save_record
-from relic.gitops import is_repo, repo_root
+from relic.gitops import is_repo, relic_branch, repo_root
+from relic.ledger import new_run_id
 from relic.logging_setup import setup_logging
 from relic.models import Outcome
 from relic.pipeline import PipelineOptions, refactor_file
@@ -127,6 +128,13 @@ def refactor_command(
         return
 
     repo = repo_root(root) if is_repo(root) else None
+    if repo is not None:
+        stranded = relic_branch(repo, config.run.branch_prefix)
+        if stranded:
+            _fail(
+                f"the checkout is on {stranded}, which Relic created. A previous run was "
+                f"interrupted before it could return. Run: git checkout <your branch>"
+            )
     result = refactor_file(
         path.resolve(),
         instance,
@@ -160,10 +168,14 @@ def watch_command(
         return
 
     # The full trace goes to the JSON log; the console shows the per-file lines
-    # below plus anything that actually needs attention.
+    # below plus anything that actually needs attention. The run id is minted
+    # here rather than inside the ledger, because `setup_logging` needs it to
+    # open the file and a fresh run used to reach it as None — which is why
+    # `.relic/logs/` only ever appeared on the resume path.
+    run_id = resume or new_run_id()
     setup_logging(
         log_level,
-        run_id=resume or None,
+        run_id=run_id,
         log_dir=root / ".relic/logs",
         console_level="WARNING",
     )
@@ -176,6 +188,7 @@ def watch_command(
                 max_files=max_files or None,
                 dry_run=dry_run,
                 resume=resume or None,
+                run_id=run_id,
             ),
             on_result=lambda result: typer.echo(render_file_result(result)),
         )
@@ -184,6 +197,10 @@ def watch_command(
         return
     typer.echo("")
     typer.echo(render_run(ledger))
+    if ledger.counts()[Outcome.ERROR.value]:
+        # An unattended run is usually something else's subprocess. Exiting
+        # zero on a run where files errored tells a cron job it succeeded.
+        raise typer.Exit(code=1)
 
 
 @app.command(name="eval")

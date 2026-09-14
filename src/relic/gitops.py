@@ -18,6 +18,7 @@ from relic.logging_setup import get_logger
 logger = get_logger(__name__)
 
 GIT_TIMEOUT_SECONDS = 60
+_MAX_ARG_IN_ERROR = 40
 
 
 class GitError(RuntimeError):
@@ -51,8 +52,14 @@ def run_git(repo: Path, *args: str, check: bool = True) -> GitResult:
         stderr=completed.stderr.strip(),
     )
     if check and not result.ok:
-        raise GitError(f"git {' '.join(args)} failed: {result.stderr or result.stdout}")
+        raise GitError(f"git {_describe(args)} failed: {result.stderr or result.stdout}")
     return result
+
+
+def _describe(args: tuple[str, ...]) -> str:
+    """The command, short enough to read. A commit message is not an argument
+    anyone needs to see repeated back to them inside an error."""
+    return " ".join(arg if len(arg) <= _MAX_ARG_IN_ERROR else f"{arg[:37]}..." for arg in args)
 
 
 def is_repo(path: Path) -> bool:
@@ -106,6 +113,27 @@ def create_branch(repo: Path, name: str, *, base: str | None = None) -> str:
 
 def checkout(repo: Path, name: str) -> None:
     run_git(repo, "checkout", name)
+
+
+def force_checkout(repo: Path, name: str) -> None:
+    """Check out `name`, discarding modifications to tracked files.
+
+    Only ever used to undo Relic's own writes. The tree is verified clean
+    before a branch is created, so the only thing this can discard is what the
+    failed run itself put there.
+    """
+    run_git(repo, "checkout", "--force", name)
+
+
+def relic_branch(repo: Path, prefix: str) -> str:
+    """The checked-out branch, when it is one Relic made. Otherwise empty.
+
+    A run killed between `checkout -b` and the checkout back leaves the user on
+    a `relic/...` branch. Starting a new run from there would branch every
+    later file off that orphan, so both entry points ask this first.
+    """
+    branch = current_branch(repo)
+    return branch if branch.startswith(f"{prefix}/") else ""
 
 
 def commit_paths(repo: Path, paths: list[Path], message: str) -> str:

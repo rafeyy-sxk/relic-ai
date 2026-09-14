@@ -1,8 +1,10 @@
 """Structured logging.
 
 An unattended agent is only auditable if every decision it made is recoverable
-after the fact, so each run writes newline-delimited JSON to `.relic/logs/`
-alongside whatever it prints to the console.
+after the fact, so every `relic watch` run writes newline-delimited JSON to
+`.relic/logs/<run-id>.jsonl` alongside whatever it prints to the console. The
+single-file commands are interactive and log to the console only: a file
+handler is opened when, and only when, a run id is supplied.
 """
 
 from __future__ import annotations

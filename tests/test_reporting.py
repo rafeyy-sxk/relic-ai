@@ -75,9 +75,14 @@ def test_a_run_summary_counts_only_what_happened(tmp_path: Path) -> None:
     ledger = RunLedger.create(tmp_path, "mock", "m1", ledger_dir=tmp_path / "runs")
     ledger.considered = 9
     ledger.record(
-        result(Outcome.REFACTORED, branch="relic/a-1", mutation=MutationReport(total=8, killed=7))
+        result(
+            Outcome.REFACTORED,
+            path="/repo/a.py",
+            branch="relic/a-1",
+            mutation=MutationReport(total=8, killed=7),
+        )
     )
-    ledger.record(result(Outcome.SKIPPED_SAFETY_NET))
+    ledger.record(result(Outcome.SKIPPED_SAFETY_NET, path="/repo/b.py"))
 
     rendered = render_run(ledger)
 

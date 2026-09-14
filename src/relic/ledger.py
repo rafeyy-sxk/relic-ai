@@ -44,13 +44,20 @@ class RunLedger:
     dry_run: bool = False
     max_files: int = 0
     considered: int = 0
+    base_branch: str = ""
     finished_at: str | None = None
     results: list[FileResult] = field(default_factory=list)
 
     @property
     def completed_paths(self) -> set[str]:
-        """Files this run already reached a verdict on."""
-        return {result.path for result in self.results}
+        """Files this run reached a verdict on that is worth keeping.
+
+        An error is not one of those. A commit hook that rejected the write,
+        a full disk, a dropped connection: the file was never decided, and a
+        resume that skips it makes the failure permanent and then reports full
+        success. So errors stay in the ledger as a record and out of this set.
+        """
+        return {result.path for result in self.results if result.outcome is not Outcome.ERROR}
 
     @property
     def total_usage(self) -> Usage:
@@ -71,9 +78,37 @@ class RunLedger:
         return [r for r in self.results if r.outcome.is_success]
 
     def record(self, result: FileResult) -> None:
-        """Append a verdict and persist immediately."""
+        """Store a verdict and persist immediately.
+
+        A retried file replaces its earlier entry, so the ledger stays one
+        verdict per file. Both attempts are in the JSON log either way.
+        """
+        self.results = [r for r in self.results if r.path != result.path]
         self.results.append(result)
         self.save()
+
+    @property
+    def remaining_budget(self) -> int | None:
+        """How many more files this run may act on. None means unbounded.
+
+        `max_files` is the cap on the RUN, not on each invocation of it. Read
+        per invocation, three resumes of a `--max-files 2` run act on six files
+        and open six branches, which is exactly the unbounded cost and blast
+        radius the flag exists to stop.
+
+        None rather than zero, because a spent budget and no budget are
+        opposite instructions and zero used to mean both.
+        """
+        if self.max_files <= 0:
+            return None
+        # Counted against decided files, not against every row. An error is a
+        # row the next resume is meant to retry, so charging the budget for it
+        # would make the retry impossible on a run that is already at its cap.
+        return max(0, self.max_files - len(self.completed_paths))
+
+    @property
+    def budget_spent(self) -> bool:
+        return self.remaining_budget == 0
 
     def finish(self) -> None:
         self.finished_at = datetime.now(UTC).isoformat()
@@ -91,6 +126,7 @@ class RunLedger:
             "dry_run": self.dry_run,
             "max_files": self.max_files,
             "considered": self.considered,
+            "base_branch": self.base_branch,
             "counts": self.counts(),
             "usage": self.total_usage.to_dict(),
             "results": [result.to_dict() for result in self.results],
@@ -114,6 +150,7 @@ class RunLedger:
         dry_run: bool = False,
         max_files: int = 0,
         run_id: str | None = None,
+        base_branch: str = "",
     ) -> RunLedger:
         identifier = run_id or new_run_id()
         directory = ledger_dir or (root / LEDGER_DIR)
@@ -126,6 +163,7 @@ class RunLedger:
             path=directory / f"{identifier}.json",
             dry_run=dry_run,
             max_files=max_files,
+            base_branch=base_branch,
         )
 
     @classmethod
@@ -142,6 +180,7 @@ class RunLedger:
             dry_run=bool(data.get("dry_run", False)),
             max_files=int(data.get("max_files", 0)),
             considered=int(data.get("considered", 0)),
+            base_branch=str(data.get("base_branch", "")),
             finished_at=data.get("finished_at"),
             results=[FileResult.from_dict(item) for item in data.get("results", [])],
         )

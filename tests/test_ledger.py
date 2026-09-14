@@ -95,10 +95,48 @@ def test_token_spend_is_totalled_across_the_run(tmp_path: Path) -> None:
 
 
 def test_completed_paths_are_what_a_resume_skips(tmp_path: Path) -> None:
+    """An error is not a verdict a resume should honour.
+
+    The file was never decided: a commit hook rejected it, a connection
+    dropped. Skipping it on resume makes a transient failure permanent and
+    then reports the run as a full success.
+    """
     ledger = RunLedger.create(tmp_path, "mock", "m1", ledger_dir=tmp_path / "runs")
     ledger.record(make_result("a.py"))
     ledger.record(make_result("b.py", Outcome.ERROR))
-    assert ledger.completed_paths == {"a.py", "b.py"}
+    assert ledger.completed_paths == {"a.py"}
+
+
+def test_a_retried_file_replaces_its_earlier_verdict(tmp_path: Path) -> None:
+    ledger = RunLedger.create(tmp_path, "mock", "m1", ledger_dir=tmp_path / "runs")
+    ledger.record(make_result("a.py", Outcome.ERROR))
+    ledger.record(make_result("a.py", Outcome.REFACTORED))
+
+    assert [(r.path, r.outcome) for r in ledger.results] == [("a.py", Outcome.REFACTORED)]
+
+
+def test_the_budget_belongs_to_the_run_and_ignores_files_it_will_retry(
+    tmp_path: Path,
+) -> None:
+    ledger = RunLedger.create(tmp_path, "mock", "m1", ledger_dir=tmp_path / "runs", max_files=2)
+    assert ledger.remaining_budget == 2
+
+    ledger.record(make_result("a.py"))
+    assert ledger.remaining_budget == 1
+
+    ledger.record(make_result("b.py", Outcome.ERROR))
+    assert ledger.remaining_budget == 1, "an error is a retry, not a file spent"
+
+    ledger.record(make_result("c.py"))
+    assert ledger.remaining_budget == 0
+    assert ledger.budget_spent is True
+
+
+def test_no_cap_is_not_the_same_as_a_spent_cap(tmp_path: Path) -> None:
+    """Zero used to mean both, so a spent budget read as unbounded."""
+    unbounded = RunLedger.create(tmp_path, "mock", "m1", ledger_dir=tmp_path / "runs")
+    assert unbounded.remaining_budget is None
+    assert unbounded.budget_spent is False
 
 
 def test_refactored_lists_only_the_successes(tmp_path: Path) -> None:

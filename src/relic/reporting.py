@@ -75,6 +75,12 @@ def render_run(ledger: RunLedger) -> str:
         f"considered {ledger.considered} files, acted on {len(ledger.results)}",
         "",
     ]
+    if ledger.budget_spent:
+        lines.insert(
+            2,
+            f"this run has spent its cap of {ledger.max_files} files; "
+            f"start a new run to go further",
+        )
     for outcome, label in OUTCOME_LABELS.items():
         count = counts[outcome.value]
         if count:
