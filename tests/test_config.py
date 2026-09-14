@@ -1,0 +1,175 @@
+"""Configuration: committed settings, and secrets that stay out of them."""
+
+from __future__ import annotations
+
+import os
+import tomllib
+from pathlib import Path
+
+import pytest
+
+from relic.config import Config, ProviderConfig, load_config, load_dotenv
+
+
+def test_an_absent_config_is_all_defaults(tmp_path: Path) -> None:
+    config = load_config(root=tmp_path)
+    assert config.run.max_files == 5
+    assert config.guards.min_mutation_score == 0.7
+    assert config.eval.min_success_rate == 0.6
+    assert config.providers == {}
+    assert "tests" in config.scanner.exclude
+
+
+def test_every_section_is_read(tmp_path: Path) -> None:
+    (tmp_path / "relic.toml").write_text(
+        """
+        [run]
+        max_files = 9
+        branch_prefix = "bot"
+        test_timeout_seconds = 30
+
+        [scanner]
+        max_file_lines = 120
+        min_complexity = 3
+        exclude = ["vendor"]
+
+        [guards]
+        min_mutation_score = 0.85
+        max_mutants = 20
+        require_complexity_drop = false
+
+        [eval]
+        corpus_dir = "cases"
+        results_dir = "out"
+        min_success_rate = 0.75
+        min_samples = 8
+
+        [providers.groq]
+        enabled = true
+        model = "openai/gpt-oss-20b"
+        base_url = "https://example.test/v1"
+        """,
+        encoding="utf-8",
+    )
+    config = load_config(root=tmp_path)
+
+    assert config.run.max_files == 9
+    assert config.run.branch_prefix == "bot"
+    assert config.scanner.exclude == ("vendor",)
+    assert config.guards.min_mutation_score == 0.85
+    assert config.guards.require_complexity_drop is False
+    assert config.eval.corpus_dir == "cases"
+    assert config.provider("groq").model == "openai/gpt-oss-20b"
+    assert config.provider("groq").base_url == "https://example.test/v1"
+
+
+def test_a_partial_config_keeps_the_defaults_around_it(tmp_path: Path) -> None:
+    (tmp_path / "relic.toml").write_text("[run]\nmax_files = 2\n", encoding="utf-8")
+    config = load_config(root=tmp_path)
+    assert config.run.max_files == 2
+    assert config.run.branch_prefix == "relic"
+    assert config.guards.max_mutants == 12
+
+
+def test_an_unknown_provider_defaults_to_enabled(tmp_path: Path) -> None:
+    config = load_config(root=tmp_path)
+    entry = config.provider("something-new")
+    assert entry.enabled is True
+    assert entry.model == ""
+
+
+def test_enabled_providers_are_sorted_and_filtered() -> None:
+    config = Config(
+        path=Path("relic.toml"),
+        providers={
+            "zeta": ProviderConfig(name="zeta"),
+            "alpha": ProviderConfig(name="alpha"),
+            "off": ProviderConfig(name="off", enabled=False),
+        },
+    )
+    assert config.enabled_providers() == ["alpha", "zeta"]
+
+
+def test_a_config_survives_a_save_and_reload(tmp_path: Path) -> None:
+    config = Config(
+        path=tmp_path / "relic.toml",
+        providers={
+            "groq": ProviderConfig(
+                name="groq",
+                enabled=False,
+                model="openai/gpt-oss-120b",
+                decisions=({"date": "2026-09-14", "action": "disabled"},),
+            )
+        },
+    )
+    config.save()
+
+    reloaded = load_config(config.path)
+
+    assert reloaded.providers["groq"].enabled is False
+    assert reloaded.providers["groq"].model == "openai/gpt-oss-120b"
+    assert reloaded.providers["groq"].decisions[0]["date"] == "2026-09-14"
+    assert reloaded.run.max_files == config.run.max_files
+
+
+def test_saving_creates_the_directory(tmp_path: Path) -> None:
+    config = Config(path=tmp_path / "nested" / "deep" / "relic.toml")
+    config.save()
+    assert config.path.is_file()
+    assert "min_mutation_score" in config.path.read_text()
+
+
+def test_an_empty_provider_entry_is_written_without_empty_keys(tmp_path: Path) -> None:
+    config = Config(path=tmp_path / "relic.toml", providers={"mock": ProviderConfig(name="mock")})
+    config.save()
+    written = tomllib.loads(config.path.read_text())
+    assert written["providers"]["mock"] == {"enabled": True}
+
+
+def test_a_malformed_provider_entry_is_ignored(tmp_path: Path) -> None:
+    (tmp_path / "relic.toml").write_text(
+        '[providers]\nbroken = "not a table"\n\n[providers.good]\nenabled = true\n',
+        encoding="utf-8",
+    )
+    config = load_config(root=tmp_path)
+    assert "broken" not in config.providers
+    assert "good" in config.providers
+
+
+def test_dotenv_is_read_into_the_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / ".env").write_text(
+        "# a comment\n"
+        "\n"
+        'EXAMPLE_KEY="quoted-value"\n'
+        "export EXAMPLE_EXPORTED=exported-value\n"
+        "EXAMPLE_PLAIN = plain\n"
+        "NOT_A_PAIR\n",
+        encoding="utf-8",
+    )
+    for key in ("EXAMPLE_KEY", "EXAMPLE_EXPORTED", "EXAMPLE_PLAIN"):
+        monkeypatch.delenv(key, raising=False)
+
+    loaded = load_dotenv(root=tmp_path)
+
+    assert loaded["EXAMPLE_KEY"] == "quoted-value"
+    assert loaded["EXAMPLE_EXPORTED"] == "exported-value"
+    assert loaded["EXAMPLE_PLAIN"] == "plain"
+    assert "NOT_A_PAIR" not in loaded
+    assert os.environ["EXAMPLE_KEY"] == "quoted-value"
+
+
+def test_the_environment_wins_over_the_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / ".env").write_text("EXAMPLE_KEY=from-file\n", encoding="utf-8")
+    monkeypatch.setenv("EXAMPLE_KEY", "from-shell")
+
+    load_dotenv(root=tmp_path)
+
+    assert os.environ["EXAMPLE_KEY"] == "from-shell"
+
+
+def test_an_absent_dotenv_is_not_an_error(tmp_path: Path) -> None:
+    assert load_dotenv(root=tmp_path) == {}
