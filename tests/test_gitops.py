@@ -49,7 +49,7 @@ def test_cleanliness_tracks_modifications_not_new_files(git_repo: Path) -> None:
     assert is_clean(git_repo) is True
     (git_repo / "untracked.py").write_text("x = 1\n", encoding="utf-8")
     assert is_clean(git_repo) is True, "untracked files do not block a run"
-    (git_repo / "legacy.py").write_text("y = 2\n", encoding="utf-8")
+    (git_repo / "README.md").write_text("# edited\n", encoding="utf-8")
     assert is_clean(git_repo) is False
 
 
@@ -68,8 +68,8 @@ def test_creating_a_branch_returns_the_one_left_behind(git_repo: Path) -> None:
 
 
 def test_committing_returns_the_new_sha(git_repo: Path) -> None:
-    path = git_repo / "legacy.py"
-    path.write_text("z = 3\n", encoding="utf-8")
+    path = git_repo / "README.md"
+    path.write_text("# changed\n", encoding="utf-8")
     sha = commit_paths(git_repo, [path], "chore: change it")
     assert len(sha) == 40
     assert run_git(git_repo, "log", "-1", "--format=%s").stdout == "chore: change it"

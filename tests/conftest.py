@@ -86,7 +86,7 @@ def git_repo(tmp_path: Path) -> Iterator[Path]:
     run("init", "-b", "main")
     run("config", "user.email", "test@example.com")
     run("config", "user.name", "Test")
-    (repo / "legacy.py").write_text(LEGACY_SOURCE, encoding="utf-8")
+    (repo / "README.md").write_text("# fixture repo\n", encoding="utf-8")
     run("add", ".")
     run("commit", "-m", "initial")
     yield repo
