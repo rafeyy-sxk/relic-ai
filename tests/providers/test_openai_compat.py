@@ -18,12 +18,8 @@ from relic.providers.base import (
     ProviderUnavailableError,
     Tool,
 )
-from relic.providers.openai_compat import (
-    MAX_BACKOFF_SECONDS,
-    OpenAICompatibleProvider,
-    parse_duration,
-    retry_delay,
-)
+from relic.providers.http import MAX_BACKOFF_SECONDS, parse_duration, retry_delay
+from relic.providers.openai_compat import OpenAICompatibleProvider
 
 BASE_URL = "https://api.example.test/v1"
 ENDPOINT = f"{BASE_URL}/chat/completions"
@@ -166,7 +162,7 @@ def test_a_401_is_an_unavailable_provider_not_a_retry() -> None:
 
 @respx.mock
 def test_a_429_is_retried_then_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("relic.providers.openai_compat.time.sleep", lambda _: None)
+    monkeypatch.setattr("relic.providers.http.time.sleep", lambda _: None)
     route = respx.post(ENDPOINT).mock(
         side_effect=[
             httpx.Response(429, json={"error": {"message": "slow down"}}),
@@ -180,7 +176,7 @@ def test_a_429_is_retried_then_succeeds(monkeypatch: pytest.MonkeyPatch) -> None
 
 @respx.mock
 def test_persistent_rate_limiting_gives_up_and_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("relic.providers.openai_compat.time.sleep", lambda _: None)
+    monkeypatch.setattr("relic.providers.http.time.sleep", lambda _: None)
     respx.post(ENDPOINT).mock(return_value=httpx.Response(429, json={"error": "busy"}))
     with pytest.raises(ProviderError, match="HTTP 429"):
         make_provider().complete(make_request())
@@ -242,7 +238,7 @@ def test_a_rate_limited_call_waits_for_as_long_as_the_server_asked(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     slept: list[float] = []
-    monkeypatch.setattr("relic.providers.openai_compat.time.sleep", slept.append)
+    monkeypatch.setattr("relic.providers.http.time.sleep", slept.append)
     respx.post(ENDPOINT).mock(
         side_effect=[
             httpx.Response(429, headers={"x-ratelimit-reset-tokens": "20s"}, json={}),
@@ -260,7 +256,7 @@ def test_a_dropped_connection_is_retried_rather_than_losing_the_file(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An unattended run of any length will meet one of these."""
-    monkeypatch.setattr("relic.providers.openai_compat.time.sleep", lambda _: None)
+    monkeypatch.setattr("relic.providers.http.time.sleep", lambda _: None)
     route = respx.post(ENDPOINT).mock(
         side_effect=[
             httpx.ReadError("Server disconnected without sending a response."),
@@ -278,7 +274,7 @@ def test_a_dropped_connection_is_retried_rather_than_losing_the_file(
 def test_a_connection_that_never_recovers_gives_up_and_says_how_often(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("relic.providers.openai_compat.time.sleep", lambda _: None)
+    monkeypatch.setattr("relic.providers.http.time.sleep", lambda _: None)
     respx.post(ENDPOINT).mock(side_effect=httpx.ConnectError("no route"))
     with pytest.raises(ProviderError, match="after 4 attempts"):
         make_provider().complete(make_request())

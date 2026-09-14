@@ -1,10 +1,20 @@
 """Anthropic Claude via the Messages API.
 
 Claude does not use the OpenAI wire format, so this is the one hosted provider
-with its own transport: `x-api-key` instead of a bearer token, `input_schema`
-instead of `parameters`, a `tool_use` content block instead of `tool_calls`,
-and `input_tokens` / `output_tokens` instead of `prompt_tokens` /
-`completion_tokens`.
+with its own request and response shape: `x-api-key` instead of a bearer token,
+`input_schema` instead of `parameters`, a `tool_use` content block instead of
+`tool_calls`, and `input_tokens` / `output_tokens` instead of `prompt_tokens` /
+`completion_tokens`. The retrying and rate-limit handling it shares with
+everything else, from `providers/http.py`.
+
+**No sampling parameters are sent.** The Messages API documentation, read on
+2026-09-14 at https://platform.claude.com/docs/en/api/messages, marks
+`temperature`, `top_p` and `top_k` deprecated: "Models released after Claude
+Opus 4.6 do not support setting temperature. A value of 1.0 will be accepted
+for backwards compatibility, all other values will be rejected with a 400
+error." `claude-sonnet-5` is such a model, and `CompletionRequest.temperature`
+defaults to 0.1, so sending it meant this adapter could not complete a single
+real call. Omitting the field is valid for every model, old and new.
 """
 
 from __future__ import annotations
@@ -25,12 +35,12 @@ from relic.providers.base import (
     ProviderUnavailableError,
     validate_arguments,
 )
+from relic.providers.http import post_json
 
 DEFAULT_BASE_URL = "https://api.anthropic.com"
 DEFAULT_MODEL = "claude-sonnet-5"
 API_KEY_ENV = "ANTHROPIC_API_KEY"
 API_VERSION = "2023-06-01"
-REQUEST_TIMEOUT_SECONDS = 120.0
 
 
 class AnthropicProvider:
@@ -57,7 +67,16 @@ class AnthropicProvider:
     def model(self) -> str:
         return self._model
 
+    @property
+    def base_url(self) -> str:
+        return self._base_url
+
+    @property
+    def api_key_env(self) -> str:
+        return API_KEY_ENV
+
     def available(self) -> bool:
+        """Whether Relic has what it needs to build the call, not whether it works."""
         return bool(self._api_key and self._base_url and self._model)
 
     def complete(self, request: CompletionRequest) -> CompletionResult:
@@ -69,38 +88,24 @@ class AnthropicProvider:
         payload: dict[str, Any] = {
             "model": self._model,
             "max_tokens": request.max_tokens,
-            "temperature": request.temperature,
             "system": request.system,
             "messages": [{"role": "user", "content": request.user}],
             "tools": [request.tool.to_anthropic()],
             "tool_choice": {"type": "tool", "name": request.tool.name},
         }
-        client = self._client or httpx.Client(timeout=REQUEST_TIMEOUT_SECONDS)
-        owns_client = self._client is None
-        try:
-            response = client.post(
-                f"{self._base_url}/v1/messages",
-                headers={
-                    "x-api-key": self._api_key,
-                    "anthropic-version": API_VERSION,
-                    "content-type": "application/json",
-                },
-                json=payload,
-            )
-        except httpx.HTTPError as exc:
-            raise ProviderError(f"anthropic transport error: {exc}") from exc
-        finally:
-            if owns_client:
-                client.close()
-
-        if response.status_code in (401, 403):
-            raise ProviderUnavailableError(
-                f"anthropic rejected the key (HTTP {response.status_code}). Check {API_KEY_ENV}."
-            )
-        if response.status_code != httpx.codes.OK:
-            raise ProviderError(f"anthropic call failed: HTTP {response.status_code}")
-
-        return self._parse(response.json(), request)
+        body = post_json(
+            provider="anthropic",
+            url=f"{self._base_url}/v1/messages",
+            headers={
+                "x-api-key": self._api_key,
+                "anthropic-version": API_VERSION,
+                "content-type": "application/json",
+            },
+            payload=payload,
+            client=self._client,
+            credential_hint=API_KEY_ENV,
+        )
+        return self._parse(body, request)
 
     def _parse(self, body: dict[str, Any], request: CompletionRequest) -> CompletionResult:
         blocks = body.get("content") or []

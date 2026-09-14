@@ -1,21 +1,32 @@
-"""Shared transport for OpenAI-compatible chat-completions APIs.
+"""Shared adapter for OpenAI-compatible chat-completions APIs.
 
 Groq, OpenAI and Ollama all speak the same wire format, so they differ only in
-base URL, environment variable and default model id. Each of those is a small
-module; this is the part they share.
+base URL, environment variable, default model id — and in two fields that are
+not as universal as "OpenAI-compatible" suggests:
+
+- **`tool_choice`.** Forcing the call is the design's own guarantee, and
+  Ollama's compatibility layer lists `tool_choice` as not supported. Sending
+  it there does not fail; it is ignored, which is worse, because the guarantee
+  quietly stops holding.
+- **the token cap.** OpenAI and Groq read `max_completion_tokens`; Ollama's
+  documented field is `max_tokens`, and an unrecognised one means the cap
+  silently becomes whatever the server's default is.
+
+So both are adapter-level settings rather than constants, and a provider that
+cannot force the call says so in the error when a model answers in prose.
+
+Sources, both read on 2026-09-14: https://docs.ollama.com/openai and
+https://platform.openai.com/docs/api-reference/chat.
 """
 
 from __future__ import annotations
 
 import json
 import os
-import re
-import time
 from typing import Any
 
 import httpx
 
-from relic.logging_setup import get_logger
 from relic.models import Usage
 from relic.providers.base import (
     CompletionRequest,
@@ -24,26 +35,15 @@ from relic.providers.base import (
     ProviderUnavailableError,
     validate_arguments,
 )
+from relic.providers.http import post_json
 
-logger = get_logger(__name__)
-
-MAX_ATTEMPTS = 4
-BACKOFF_SECONDS = 2.0
-# A rate-limit window is a minute, so waiting slightly longer than one is the
-# most a single retry ever needs.
-MAX_BACKOFF_SECONDS = 65.0
-REQUEST_TIMEOUT_SECONDS = 120.0
-_RETRYABLE_STATUS = frozenset({408, 409, 429, 500, 502, 503, 504})
-
-# Servers say when to come back, in two ways. Retry-After is the standard one;
-# the x-ratelimit-reset-* pair is what Groq sends alongside a 429, in Go
-# duration form ("39.667s", "25m55.199s").
-_RETRY_HEADERS = ("retry-after", "x-ratelimit-reset-tokens", "x-ratelimit-reset-requests")
-_DURATION_PATTERN = re.compile(r"(\d+(?:\.\d+)?)(h|ms|m|s)")
+# The field each vendor reads the output cap from.
+MAX_COMPLETION_TOKENS = "max_completion_tokens"
+MAX_TOKENS = "max_tokens"
 
 
 class OpenAICompatibleProvider:
-    """Calls `POST {base_url}/chat/completions` with a required tool call."""
+    """Calls `POST {base_url}/chat/completions`, forcing a tool call where it can."""
 
     def __init__(
         self,
@@ -55,6 +55,8 @@ class OpenAICompatibleProvider:
         api_key: str = "",
         requires_key: bool = True,
         client: httpx.Client | None = None,
+        supports_tool_choice: bool = True,
+        token_limit_field: str = MAX_COMPLETION_TOKENS,
     ) -> None:
         self._name = name
         self._base_url = base_url.rstrip("/")
@@ -63,6 +65,8 @@ class OpenAICompatibleProvider:
         self._api_key = api_key or (os.environ.get(api_key_env, "") if api_key_env else "")
         self._requires_key = requires_key
         self._client = client
+        self._supports_tool_choice = supports_tool_choice
+        self._token_limit_field = token_limit_field
 
     @property
     def name(self) -> str:
@@ -72,7 +76,21 @@ class OpenAICompatibleProvider:
     def model(self) -> str:
         return self._model
 
+    @property
+    def base_url(self) -> str:
+        return self._base_url
+
+    @property
+    def api_key_env(self) -> str:
+        return self._api_key_env
+
     def available(self) -> bool:
+        """Whether Relic has what it needs to build the call.
+
+        It does not contact the provider. `relic providers` says so, because a
+        column that answers "could this run" with yes for a local server that
+        is not listening is worse than no column.
+        """
         if self._requires_key and not self._api_key:
             return False
         return bool(self._base_url and self._model)
@@ -84,17 +102,19 @@ class OpenAICompatibleProvider:
         return headers
 
     def _payload(self, request: CompletionRequest) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "model": self._model,
             "temperature": request.temperature,
-            "max_completion_tokens": request.max_tokens,
+            self._token_limit_field: request.max_tokens,
             "messages": [
                 {"role": "system", "content": request.system},
                 {"role": "user", "content": request.user},
             ],
             "tools": [request.tool.to_openai()],
-            "tool_choice": "required",
         }
+        if self._supports_tool_choice:
+            payload["tool_choice"] = "required"
+        return payload
 
     def complete(self, request: CompletionRequest) -> CompletionResult:
         if self._requires_key and not self._api_key:
@@ -102,58 +122,27 @@ class OpenAICompatibleProvider:
                 f"{self._name} has no API key. Set {self._api_key_env} in your "
                 f"environment or in .env, or run with --provider mock to stay offline."
             )
-        body = self._post(self._payload(request))
+        body = post_json(
+            provider=self._name,
+            url=f"{self._base_url}/chat/completions",
+            headers=self._headers(),
+            payload=self._payload(request),
+            client=self._client,
+            credential_hint=self._api_key_env or "your credentials",
+        )
         return self._parse(body, request)
 
-    def _post(self, payload: dict[str, Any]) -> dict[str, Any]:
-        url = f"{self._base_url}/chat/completions"
-        client = self._client or httpx.Client(timeout=REQUEST_TIMEOUT_SECONDS)
-        owns_client = self._client is None
-        last_error = ""
-        try:
-            for attempt in range(1, MAX_ATTEMPTS + 1):
-                # A dropped connection is retried like a 503. An unattended run
-                # of any length will meet one, and losing a file to it wastes
-                # the tokens already spent on that file.
-                try:
-                    response = client.post(url, headers=self._headers(), json=payload)
-                except httpx.HTTPError as exc:
-                    last_error = f"transport error: {exc}"
-                    if attempt == MAX_ATTEMPTS:
-                        raise ProviderError(
-                            f"{self._name} {last_error} after {MAX_ATTEMPTS} attempts"
-                        ) from exc
-                    self._wait(BACKOFF_SECONDS * attempt, attempt, last_error)
-                    continue
-
-                if response.status_code == httpx.codes.OK:
-                    parsed: dict[str, Any] = response.json()
-                    return parsed
-                last_error = _describe(response)
-                if response.status_code in (401, 403):
-                    raise ProviderUnavailableError(
-                        f"{self._name} rejected the key ({response.status_code}). "
-                        f"Check {self._api_key_env or 'your credentials'}. {last_error}"
-                    )
-                if response.status_code not in _RETRYABLE_STATUS or attempt == MAX_ATTEMPTS:
-                    raise ProviderError(f"{self._name} call failed: {last_error}")
-                self._wait(retry_delay(response, attempt), attempt, last_error)
-        finally:
-            if owns_client:
-                client.close()
-        raise ProviderError(f"{self._name} call failed after {MAX_ATTEMPTS} attempts: {last_error}")
-
-    def _wait(self, delay: float, attempt: int, reason: str) -> None:
-        logger.warning(
-            "provider retry",
-            extra={
-                "provider": self._name,
-                "attempt": attempt,
-                "sleep_s": round(delay, 1),
-                "status": reason,
-            },
+    def _no_tool_call(self, request: CompletionRequest) -> str:
+        if self._supports_tool_choice:
+            return (
+                f"{self._name} answered with prose instead of calling "
+                f"'{request.tool.name}'. Model {self._model} may not support tool use."
+            )
+        return (
+            f"{self._name} answered with prose instead of calling '{request.tool.name}'. "
+            f"{self._name} does not accept tool_choice, so the call cannot be forced; "
+            f"try a model that calls tools reliably."
         )
-        time.sleep(delay)
 
     def _parse(self, body: dict[str, Any], request: CompletionRequest) -> CompletionResult:
         choices = body.get("choices") or []
@@ -162,10 +151,7 @@ class OpenAICompatibleProvider:
         message = choices[0].get("message") or {}
         tool_calls = message.get("tool_calls") or []
         if not tool_calls:
-            raise ProviderError(
-                f"{self._name} answered with prose instead of calling "
-                f"'{request.tool.name}'. Model {self._model} may not support tool use."
-            )
+            raise ProviderError(self._no_tool_call(request))
         raw_arguments = tool_calls[0].get("function", {}).get("arguments", "{}")
         try:
             arguments = json.loads(raw_arguments)
@@ -187,45 +173,3 @@ class OpenAICompatibleProvider:
                 completion_tokens=int(usage_data.get("completion_tokens", 0)),
             ),
         )
-
-
-def parse_duration(raw: str) -> float | None:
-    """Read a wait in seconds from a header value.
-
-    Accepts a bare number of seconds and Go duration strings, which is what
-    rate-limit reset headers actually contain.
-    """
-    text = raw.strip()
-    if not text:
-        return None
-    try:
-        return float(text)
-    except ValueError:
-        pass
-    units = {"h": 3600.0, "m": 60.0, "s": 1.0, "ms": 0.001}
-    matches = _DURATION_PATTERN.findall(text)
-    if not matches:
-        return None
-    return sum(float(amount) * units[unit] for amount, unit in matches)
-
-
-def retry_delay(response: httpx.Response, attempt: int) -> float:
-    """How long to wait before retrying, preferring what the server said."""
-    for header in _RETRY_HEADERS:
-        value = response.headers.get(header)
-        seconds = parse_duration(value) if value else None
-        if seconds is not None and seconds > 0:
-            # A second of slack, because the window closes on the server clock.
-            return min(seconds + 1.0, MAX_BACKOFF_SECONDS)
-    return min(BACKOFF_SECONDS * attempt, MAX_BACKOFF_SECONDS)
-
-
-def _describe(response: httpx.Response) -> str:
-    """A short, safe description of a failed response. Never echoes headers."""
-    try:
-        payload = response.json()
-        detail = payload.get("error", payload)
-        message = detail.get("message") if isinstance(detail, dict) else str(detail)
-    except (ValueError, AttributeError):
-        message = response.text[:200]
-    return f"HTTP {response.status_code}: {message}"
