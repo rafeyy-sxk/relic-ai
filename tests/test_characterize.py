@@ -6,11 +6,12 @@ import textwrap
 from pathlib import Path
 
 from relic.characterize import (
+    ArgumentSampler,
+    boundaries,
     count_tests,
     observe,
     plan_calls,
     render_tests,
-    sample_for,
 )
 
 
@@ -21,18 +22,65 @@ def write(tmp_path: Path, name: str, source: str) -> Path:
 
 
 def test_argument_samples_follow_parameter_names() -> None:
-    assert sample_for("numbers", 0) == "[1, 2, 3, 4]"
-    assert sample_for("items", 2) == "[]"
-    assert sample_for("name", 0) == "'sample text'"
-    assert sample_for("enabled", 1) == "False"
-    assert sample_for("counts", 0) == "{'a': 1, 'b': 2}"
-    assert sample_for("depth", 0) == "3"
+    sampler = ArgumentSampler()
+    assert sampler.for_parameter("numbers", 0) == "[1, 2, 3, 4]"
+    assert sampler.for_parameter("items", 2) == "[]"
+    assert sampler.for_parameter("name", 0) == "'sample text'"
+    assert sampler.for_parameter("enabled", 1) == "False"
+    assert sampler.for_parameter("counts", 0) == "{'a': 1, 'b': 2}"
+    assert sampler.for_parameter("depth", 0) == "3"
 
 
-def test_every_public_function_gets_three_cases() -> None:
+def test_comparison_constants_are_read_out_of_the_module() -> None:
+    source = (
+        "LIMIT = 40\n\n"
+        "def check(hours):\n"
+        "    if hours > LIMIT:\n"
+        "        return 'over'\n"
+        "    if hours < 7:\n"
+        "        return 'under'\n"
+        "    return 'ok'\n"
+    )
+    assert boundaries(source) == [40, 7]
+
+
+def test_samples_land_on_both_sides_of_a_threshold() -> None:
+    """Fixed values never cross a branch the module actually has."""
+    source = "LIMIT = 40\n\ndef check(amount):\n    return amount > LIMIT\n"
+    sampler = ArgumentSampler(source)
+    values = [sampler.for_parameter("amount", v) for v in range(sampler.variants)]
+    assert "39" in values, "just below the threshold"
+    assert "3" in values, "well below it"
+    assert any(int(v) > 40 for v in values), "and one above it"
+
+
+def test_boundaries_of_unparseable_source_are_empty() -> None:
+    assert boundaries("def broken(:\n") == []
+
+
+def test_a_module_with_no_comparisons_falls_back_to_plain_values() -> None:
+    sampler = ArgumentSampler("def add(a, b):\n    return a + b\n")
+    assert sampler.for_parameter("depth", 0) == "3"
+    assert sampler.boundaries == []
+
+
+def test_a_plural_time_unit_is_a_number_not_a_list() -> None:
+    """`hours` in `base_pay(hours, rate)` is a quantity, despite the s."""
+    sampler = ArgumentSampler()
+    assert sampler.for_parameter("hours", 0) == "3"
+    assert sampler.for_parameter("entries", 0) == "[1, 2, 3, 4]"
+
+
+def test_one_text_sample_carries_a_separator() -> None:
+    sampler = ArgumentSampler()
+    values = [sampler.for_parameter("line", v) for v in range(sampler.variants)]
+    assert any(":" in v for v in values), "splitting on a missing delimiter is a common branch"
+
+
+def test_every_public_function_gets_a_case_per_variant() -> None:
     plans = plan_calls("def a(x):\n    return x\n\ndef b(y):\n    return y\n")
-    assert len(plans) == 6
-    assert {p.label for p in plans} >= {"a_case1", "a_case3", "b_case2"}
+    assert len(plans) == 10
+    assert {p.label for p in plans} >= {"a_case1", "a_case5", "b_case2"}
 
 
 def test_private_symbols_are_skipped() -> None:
@@ -56,7 +104,7 @@ def test_classes_are_constructed_and_driven() -> None:
         )
     )
     labels = {p.label for p in plans}
-    assert labels == {"bag_add", "bag_total"}
+    assert labels >= {"bag_add_case1", "bag_total_case1", "bag_total_case5"}
     assert "subject = Bag('sample text')" in plans[0].setup
     assert "subject.add(3)" in plans[0].setup
 
@@ -68,6 +116,7 @@ def test_observations_record_what_actually_happened(tmp_path: Path) -> None:
     assert by_label["double_case1"].mode == "literal"
     assert by_label["double_case1"].value == "6"
     assert by_label["double_case2"].value == "14"
+    assert by_label["double_case3"].value == "0"
 
 
 def test_a_raising_call_is_recorded_as_a_raises_test(tmp_path: Path) -> None:
@@ -116,7 +165,7 @@ def test_a_generated_suite_is_valid_python_and_countable(
     module = write(tmp_path, "legacy", legacy_source)
     rendered = render_tests("legacy", observe(module, plan_calls(legacy_source)))
     ast.parse(rendered)
-    assert count_tests(rendered) == 6
+    assert count_tests(rendered) == 10
 
 
 def test_a_module_with_no_public_symbols_still_yields_a_valid_suite() -> None:

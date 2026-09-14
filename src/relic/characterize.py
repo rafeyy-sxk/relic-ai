@@ -25,15 +25,57 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_TIMEOUT_SECONDS = 60
-MAX_PLANS_PER_SYMBOL = 3
+VARIANTS_PER_SYMBOL = 5
+MAX_BOUNDARIES = 4
 
 _SEQUENCE_HINTS = (
-    "items", "data", "values", "numbers", "nums", "prices", "scores", "rows",
-    "lines", "entries", "seq", "records", "readings", "temps", "list", "args",
+    "items",
+    "data",
+    "values",
+    "numbers",
+    "nums",
+    "prices",
+    "scores",
+    "rows",
+    "lines",
+    "entries",
+    "seq",
+    "records",
+    "readings",
+    "temps",
+    "list",
+    "args",
 )
-_TEXT_HINTS = ("text", "name", "label", "word", "string", "message", "msg", "title", "key", "code")
+_TEXT_HINTS = (
+    "text",
+    "name",
+    "label",
+    "word",
+    "string",
+    "message",
+    "msg",
+    "title",
+    "key",
+    "code",
+    "line",
+    "path",
+    "prefix",
+    "suffix",
+)
 _BOOL_HINTS = ("flag", "enable", "active", "verbose", "debug", "strict", "reverse")
 _MAPPING_HINTS = ("map", "mapping", "lookup", "config", "options", "table", "counts")
+
+# Plural time units are nearly always a scalar quantity rather than a
+# collection, so they are checked before the "ends in s means a sequence" rule.
+_SCALAR_NAMES = frozenset(
+    {"hours", "days", "minutes", "seconds", "years", "months", "weeks", "units"}
+)
+
+# Variant 4 carries a separator on purpose: splitting on a delimiter that is
+# sometimes absent is one of the commonest branches in this kind of code.
+_TEXTS = ("sample text", "Other Value", "", "ERROR: disk full", "single")
+_BOOLS = (True, False, True, False, True)
+_MAPPINGS: tuple[dict[str, int], ...] = ({"a": 1, "b": 2}, {"a": 5}, {}, {"a": 0}, {"x": 9})
 
 
 @dataclass(frozen=True)
@@ -56,23 +98,101 @@ class Observation:
     value: str
 
 
-def sample_for(parameter: str, variant: int) -> str:
-    """Pick a literal argument for a parameter, based on its name.
+def boundaries(source: str) -> list[int | float]:
+    """Numeric constants the module compares against.
 
-    Names are the only type information legacy code reliably carries, so they
-    are what this reads. Three variants per symbol give a typical case, an
-    alternate case and an empty case.
+    Fixed sample values never cross a threshold the code cares about. A module
+    that branches on `hours > 40` is not exercised by 3 and 7, so the pinned
+    behaviour would cover one side of the branch and the mutation guard would
+    correctly report the suite as weak. Reading the comparison constants out of
+    the source and sampling either side of them is ordinary boundary-value
+    analysis, and it is what makes the offline generator a fair baseline rather
+    than a straw man.
     """
-    lowered = parameter.lower()
-    if any(hint in lowered for hint in _MAPPING_HINTS):
-        return ({"a": 1, "b": 2}, {"a": 5}, {}).__getitem__(variant).__repr__()
-    if any(hint in lowered for hint in _SEQUENCE_HINTS) or lowered.endswith("s"):
-        return ([1, 2, 3, 4], [10, -3, 7], []).__getitem__(variant).__repr__()
-    if any(hint in lowered for hint in _TEXT_HINTS):
-        return ("sample text", "Other Value", "").__getitem__(variant).__repr__()
-    if any(hint in lowered for hint in _BOOL_HINTS):
-        return (True, False, True).__getitem__(variant).__repr__()
-    return (3, 7, 0).__getitem__(variant).__repr__()
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return []
+
+    found: list[int | float] = []
+    constants = {
+        node.targets[0].id: node.value.value
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and len(node.targets) == 1
+        and isinstance(node.targets[0], ast.Name)
+        and isinstance(node.value, ast.Constant)
+        and isinstance(node.value.value, int | float)
+        and not isinstance(node.value.value, bool)
+    }
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Compare):
+            continue
+        for operand in (node.left, *node.comparators):
+            value = _numeric_value(operand, constants)
+            if value is not None and value not in found:
+                found.append(value)
+    return found[:MAX_BOUNDARIES]
+
+
+def _numeric_value(node: ast.expr, constants: dict[str, int | float]) -> int | float | None:
+    if isinstance(node, ast.Constant) and isinstance(node.value, int | float):
+        return None if isinstance(node.value, bool) else node.value
+    if isinstance(node, ast.Name):
+        return constants.get(node.id)
+    return None
+
+
+class ArgumentSampler:
+    """Chooses literal arguments for a module's functions.
+
+    Parameter names are the only type information legacy code reliably carries,
+    so they decide the shape. The module's own comparison constants decide the
+    values, so the samples land on both sides of the branches it actually has.
+    """
+
+    def __init__(self, source: str = "") -> None:
+        self.boundaries = boundaries(source)
+
+    @property
+    def variants(self) -> int:
+        return VARIANTS_PER_SYMBOL
+
+    def _edges(self) -> tuple[int | float, int | float]:
+        """Two values to sample around: the module's own, or a plain default.
+
+        With a single boundary both edges are that value, so the samples land
+        one below and one above it rather than straddling an unrelated default.
+        """
+        if not self.boundaries:
+            return 1, 2
+        if len(self.boundaries) == 1:
+            return self.boundaries[0], self.boundaries[0]
+        return self.boundaries[0], self.boundaries[1]
+
+    def _numbers(self) -> list[int | float]:
+        low, high = self._edges()
+        return [3, 7, 0, low - 1, high + 1]
+
+    def _sequences(self) -> list[list[int | float]]:
+        low, high = self._edges()
+        return [[1, 2, 3, 4], [10, -3, 7], [], [low - 1, low, low + 1], [high + 1, high - 1]]
+
+    def for_parameter(self, parameter: str, variant: int) -> str:
+        """A literal argument for `parameter`, for the given variant index."""
+        index = variant % VARIANTS_PER_SYMBOL
+        lowered = parameter.lower()
+        if lowered in _SCALAR_NAMES:
+            return repr(self._numbers()[index])
+        if any(hint in lowered for hint in _MAPPING_HINTS):
+            return repr(_MAPPINGS[index])
+        if any(hint in lowered for hint in _SEQUENCE_HINTS) or lowered.endswith("s"):
+            return repr(self._sequences()[index])
+        if any(hint in lowered for hint in _TEXT_HINTS):
+            return repr(_TEXTS[index])
+        if any(hint in lowered for hint in _BOOL_HINTS):
+            return repr(_BOOLS[index])
+        return repr(self._numbers()[index])
 
 
 def _parameters(node: ast.FunctionDef | ast.AsyncFunctionDef, *, skip_self: bool) -> list[str]:
@@ -93,22 +213,25 @@ def plan_calls(source: str) -> list[CallPlan]:
     except SyntaxError:
         return []
 
+    sampler = ArgumentSampler(source)
     plans: list[CallPlan] = []
     for node in tree.body:
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and _is_public(node.name):
-            plans.extend(_plan_function(node))
+            plans.extend(_plan_function(node, sampler))
         elif isinstance(node, ast.ClassDef) and _is_public(node.name):
-            plans.extend(_plan_class(node))
+            plans.extend(_plan_class(node, sampler))
     return plans
 
 
-def _plan_function(node: ast.FunctionDef | ast.AsyncFunctionDef) -> list[CallPlan]:
+def _plan_function(
+    node: ast.FunctionDef | ast.AsyncFunctionDef, sampler: ArgumentSampler
+) -> list[CallPlan]:
     if isinstance(node, ast.AsyncFunctionDef):
         return []
     names = _parameters(node, skip_self=False)
     plans = []
-    for variant in range(MAX_PLANS_PER_SYMBOL):
-        arguments = ", ".join(sample_for(name, variant) for name in names)
+    for variant in range(sampler.variants):
+        arguments = ", ".join(sampler.for_parameter(name, variant) for name in names)
         plans.append(
             CallPlan(
                 label=f"{node.name}_case{variant + 1}",
@@ -119,7 +242,7 @@ def _plan_function(node: ast.FunctionDef | ast.AsyncFunctionDef) -> list[CallPla
     return plans
 
 
-def _plan_class(node: ast.ClassDef) -> list[CallPlan]:
+def _plan_class(node: ast.ClassDef, sampler: ArgumentSampler) -> list[CallPlan]:
     """Construct the class, drive its public methods, then pin each result."""
     methods = [
         child
@@ -129,33 +252,36 @@ def _plan_class(node: ast.ClassDef) -> list[CallPlan]:
     ]
     init = next((m for m in methods if m.name == "__init__"), None)
     init_args = ", ".join(
-        sample_for(name, 0) for name in (_parameters(init, skip_self=True) if init else [])
+        sampler.for_parameter(name, 0)
+        for name in (_parameters(init, skip_self=True) if init else [])
     )
 
     public = [m for m in methods if _is_public(m.name)]
     setup_lines = [f"subject = {node.name}({init_args})"]
-    for method in public:
-        parameters = _parameters(method, skip_self=True)
-        if parameters:
-            call_args = ", ".join(sample_for(name, 0) for name in parameters)
-            setup_lines.append(f"subject.{method.name}({call_args})")
+    for variant in range(sampler.variants):
+        for method in public:
+            parameters = _parameters(method, skip_self=True)
+            if parameters:
+                call_args = ", ".join(sampler.for_parameter(name, variant) for name in parameters)
+                setup_lines.append(f"subject.{method.name}({call_args})")
     setup = "\n".join(setup_lines)
 
     plans = []
-    for method in public:
-        parameters = _parameters(method, skip_self=True)
-        call_args = ", ".join(sample_for(name, 1) for name in parameters)
-        plans.append(
-            CallPlan(
-                label=f"{node.name.lower()}_{method.name}",
-                setup=setup,
-                expression=f"subject.{method.name}({call_args})",
+    for variant in range(sampler.variants):
+        for method in public:
+            parameters = _parameters(method, skip_self=True)
+            call_args = ", ".join(sampler.for_parameter(name, variant) for name in parameters)
+            plans.append(
+                CallPlan(
+                    label=f"{node.name.lower()}_{method.name}_case{variant + 1}",
+                    setup=setup,
+                    expression=f"subject.{method.name}({call_args})",
+                )
             )
-        )
     return plans
 
 
-_DRIVER = '''
+_DRIVER = """
 import ast, importlib.util, json, sys
 
 path, plans_json = sys.argv[1], sys.argv[2]
@@ -186,7 +312,7 @@ for plan in json.loads(plans_json):
     results.append({**plan, "mode": mode, "value": rendered})
 
 sys.stdout.write(json.dumps(results))
-'''
+"""
 
 
 def observe(
@@ -195,8 +321,9 @@ def observe(
     """Execute every plan against the module and record the outcome."""
     if not plans:
         return []
-    payload = json.dumps([{"label": p.label, "setup": p.setup, "expression": p.expression}
-                          for p in plans])
+    payload = json.dumps(
+        [{"label": p.label, "setup": p.setup, "expression": p.expression} for p in plans]
+    )
     with tempfile.TemporaryDirectory(prefix="relic-observe-") as tmp:
         driver = Path(tmp) / "driver.py"
         driver.write_text(_DRIVER, encoding="utf-8")
