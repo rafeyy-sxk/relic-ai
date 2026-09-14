@@ -51,3 +51,6 @@ coverage.xml
 *.pt
 *.pth
 *.onnx
+
+# Relic run artifacts
+.relic/

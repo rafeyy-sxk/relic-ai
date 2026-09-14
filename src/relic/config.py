@@ -1,135 +1,237 @@
-"""Configuration management using pydantic-settings."""
+"""Configuration: a single `relic.toml`, plus `.env` for secrets.
+
+Two rules shape this module.
+
+1. Secrets live in the environment, never in `relic.toml`. `relic.toml` is
+   committed; `.env` is not.
+2. `relic.toml` is machine-writable. The scorecard disables a provider by
+   editing it and appending a dated decision record, so the file has to survive
+   a read/modify/write cycle without losing anything.
+"""
+
+from __future__ import annotations
 
 import os
+import tomllib
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+from typing import Any
 
-from dotenv import find_dotenv, load_dotenv
-from pydantic import Field, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+import tomli_w
 
-# Load .env file before any settings are accessed
-load_dotenv(find_dotenv())
+from relic.models import DEFAULT_MIN_MUTATION_SCORE
+
+CONFIG_FILENAME = "relic.toml"
+ENV_FILENAME = ".env"
 
 
-class Settings(BaseSettings):
-    """Application settings with environment variable support."""
+@dataclass(frozen=True)
+class RunConfig:
+    """Limits that apply to an unattended run."""
 
-    model_config = SettingsConfigDict(
-        env_file=".env",
-        env_file_encoding="utf-8",
-        case_sensitive=False,
-        extra="ignore",
+    max_files: int = 5
+    branch_prefix: str = "relic"
+    test_timeout_seconds: int = 120
+
+
+@dataclass(frozen=True)
+class ScannerConfig:
+    """Which files the agent is allowed to consider, and how it ranks them."""
+
+    max_file_lines: int = 400
+    min_complexity: int = 5
+    exclude: tuple[str, ...] = (
+        ".git",
+        ".venv",
+        "venv",
+        "node_modules",
+        "build",
+        "dist",
+        "__pycache__",
+        "migrations",
+        "tests",
+        "evals/corpus",
     )
 
-    # API Keys
-    google_api_key: Optional[str] = Field(
-        default=None,
-        description="Google Generative AI API key",
-        alias="GOOGLE_API_KEY",
+
+@dataclass(frozen=True)
+class GuardConfig:
+    """The gates a refactor must clear before any file is written."""
+
+    min_mutation_score: float = DEFAULT_MIN_MUTATION_SCORE
+    max_mutants: int = 12
+    require_complexity_drop: bool = True
+
+
+@dataclass(frozen=True)
+class EvalConfig:
+    """Where the corpus lives and when a provider has earned a verdict."""
+
+    corpus_dir: str = "evals/corpus"
+    results_dir: str = "evals/results"
+    min_success_rate: float = 0.60
+    min_samples: int = 4
+
+
+@dataclass(frozen=True)
+class ProviderConfig:
+    """One provider entry. `decisions` is an append-only audit trail."""
+
+    name: str
+    enabled: bool = True
+    model: str = ""
+    base_url: str = ""
+    decisions: tuple[dict[str, Any], ...] = ()
+
+
+@dataclass
+class Config:
+    """The whole configuration, plus the path it was loaded from."""
+
+    path: Path
+    run: RunConfig = field(default_factory=RunConfig)
+    scanner: ScannerConfig = field(default_factory=ScannerConfig)
+    guards: GuardConfig = field(default_factory=GuardConfig)
+    eval: EvalConfig = field(default_factory=EvalConfig)
+    providers: dict[str, ProviderConfig] = field(default_factory=dict)
+
+    def provider(self, name: str) -> ProviderConfig:
+        """Return a provider entry, defaulting to an enabled empty one."""
+        return self.providers.get(name, ProviderConfig(name=name))
+
+    def enabled_providers(self) -> list[str]:
+        return sorted(name for name, p in self.providers.items() if p.enabled)
+
+    def to_dict(self) -> dict[str, Any]:
+        providers: dict[str, Any] = {}
+        for name, p in sorted(self.providers.items()):
+            entry: dict[str, Any] = {"enabled": p.enabled}
+            if p.model:
+                entry["model"] = p.model
+            if p.base_url:
+                entry["base_url"] = p.base_url
+            if p.decisions:
+                entry["decisions"] = [dict(d) for d in p.decisions]
+            providers[name] = entry
+        return {
+            "run": {
+                "max_files": self.run.max_files,
+                "branch_prefix": self.run.branch_prefix,
+                "test_timeout_seconds": self.run.test_timeout_seconds,
+            },
+            "scanner": {
+                "max_file_lines": self.scanner.max_file_lines,
+                "min_complexity": self.scanner.min_complexity,
+                "exclude": list(self.scanner.exclude),
+            },
+            "guards": {
+                "min_mutation_score": self.guards.min_mutation_score,
+                "max_mutants": self.guards.max_mutants,
+                "require_complexity_drop": self.guards.require_complexity_drop,
+            },
+            "eval": {
+                "corpus_dir": self.eval.corpus_dir,
+                "results_dir": self.eval.results_dir,
+                "min_success_rate": self.eval.min_success_rate,
+                "min_samples": self.eval.min_samples,
+            },
+            "providers": providers,
+        }
+
+    def save(self) -> None:
+        """Write the config back, creating parent directories as needed."""
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(tomli_w.dumps(self.to_dict()), encoding="utf-8")
+
+
+def _section(data: dict[str, Any], key: str) -> dict[str, Any]:
+    value = data.get(key)
+    return value if isinstance(value, dict) else {}
+
+
+def _as_str_tuple(value: Any, fallback: tuple[str, ...]) -> tuple[str, ...]:
+    if isinstance(value, list):
+        return tuple(str(item) for item in value)
+    return fallback
+
+
+def load_config(path: Path | None = None, root: Path | None = None) -> Config:
+    """Load `relic.toml`, falling back to defaults for anything absent."""
+    base = root or Path.cwd()
+    config_path = path or base / CONFIG_FILENAME
+    if not config_path.is_file():
+        return Config(path=config_path)
+
+    data: dict[str, Any] = tomllib.loads(config_path.read_text(encoding="utf-8"))
+    run_data, scan_data = _section(data, "run"), _section(data, "scanner")
+    guard_data, eval_data = _section(data, "guards"), _section(data, "eval")
+    defaults = ScannerConfig()
+
+    providers: dict[str, ProviderConfig] = {}
+    for name, raw in _section(data, "providers").items():
+        if not isinstance(raw, dict):
+            continue
+        decisions = raw.get("decisions")
+        providers[name] = ProviderConfig(
+            name=name,
+            enabled=bool(raw.get("enabled", True)),
+            model=str(raw.get("model", "")),
+            base_url=str(raw.get("base_url", "")),
+            decisions=tuple(d for d in decisions if isinstance(d, dict))
+            if isinstance(decisions, list)
+            else (),
+        )
+
+    return Config(
+        path=config_path,
+        run=RunConfig(
+            max_files=int(run_data.get("max_files", 5)),
+            branch_prefix=str(run_data.get("branch_prefix", "relic")),
+            test_timeout_seconds=int(run_data.get("test_timeout_seconds", 120)),
+        ),
+        scanner=ScannerConfig(
+            max_file_lines=int(scan_data.get("max_file_lines", 400)),
+            min_complexity=int(scan_data.get("min_complexity", 5)),
+            exclude=_as_str_tuple(scan_data.get("exclude"), defaults.exclude),
+        ),
+        guards=GuardConfig(
+            min_mutation_score=float(
+                guard_data.get("min_mutation_score", DEFAULT_MIN_MUTATION_SCORE)
+            ),
+            max_mutants=int(guard_data.get("max_mutants", 12)),
+            require_complexity_drop=bool(guard_data.get("require_complexity_drop", True)),
+        ),
+        eval=EvalConfig(
+            corpus_dir=str(eval_data.get("corpus_dir", "evals/corpus")),
+            results_dir=str(eval_data.get("results_dir", "evals/results")),
+            min_success_rate=float(eval_data.get("min_success_rate", 0.60)),
+            min_samples=int(eval_data.get("min_samples", 4)),
+        ),
+        providers=providers,
     )
 
-    gemini_api_key: Optional[str] = Field(
-        default=None,
-        description="Gemini API key (alternative to GOOGLE_API_KEY)",
-        alias="GEMINI_API_KEY",
-    )
 
-    @model_validator(mode="after")
-    def resolve_api_key(self) -> "Settings":
-        """Resolve API key from either GOOGLE_API_KEY or GEMINI_API_KEY."""
-        if not self.google_api_key and self.gemini_api_key:
-            self.google_api_key = self.gemini_api_key
-        return self
+def load_dotenv(path: Path | None = None, root: Path | None = None) -> dict[str, str]:
+    """Read `.env` into `os.environ` without overwriting anything already set.
 
-    openai_api_key: Optional[str] = Field(
-        default=None,
-        description="OpenAI API key",
-        alias="OPENAI_API_KEY",
-    )
+    Deliberately small: `KEY=value` lines, `#` comments, optional surrounding
+    quotes. An existing environment variable always wins, so a shell export
+    beats the file.
+    """
+    env_path = path or (root or Path.cwd()) / ENV_FILENAME
+    loaded: dict[str, str] = {}
+    if not env_path.is_file():
+        return loaded
 
-    # Git Settings
-    git_repo_path: Path = Field(
-        default=Path.cwd(),
-        description="Path to the git repository",
-        alias="GIT_REPO_PATH",
-    )
-
-    git_branch: str = Field(
-        default="main",
-        description="Git branch to work on",
-        alias="GIT_BRANCH",
-    )
-
-    git_remote: str = Field(
-        default="origin",
-        description="Git remote name",
-        alias="GIT_REMOTE",
-    )
-
-    git_user_name: Optional[str] = Field(
-        default=None,
-        description="Git user name for commits",
-        alias="GIT_USER_NAME",
-    )
-
-    git_user_email: Optional[str] = Field(
-        default=None,
-        description="Git user email for commits",
-        alias="GIT_USER_EMAIL",
-    )
-
-    # Logging Settings
-    log_level: str = Field(
-        default="INFO",
-        description="Logging level",
-        alias="LOG_LEVEL",
-    )
-
-    log_file: Optional[Path] = Field(
-        default=None,
-        description="Path to log file",
-        alias="LOG_FILE",
-    )
-
-    log_json: bool = Field(
-        default=True,
-        description="Use JSON format for logs",
-        alias="LOG_JSON",
-    )
-
-    @field_validator("git_repo_path", mode="before")
-    @classmethod
-    def validate_repo_path(cls, v: str | Path) -> Path:
-        """Convert string to Path and validate existence."""
-        path = Path(v) if isinstance(v, str) else v
-        if not path.exists():
-            raise ValueError(f"Git repository path does not exist: {path}")
-        if not path.is_dir():
-            raise ValueError(f"Git repository path is not a directory: {path}")
-        return path.resolve()
-
-    @field_validator("log_level", mode="before")
-    @classmethod
-    def validate_log_level(cls, v: str) -> str:
-        """Validate log level."""
-        valid_levels = {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
-        upper_v = v.upper()
-        if upper_v not in valid_levels:
-            raise ValueError(
-                f"Invalid log level: {v}. Must be one of {valid_levels}"
-            )
-        return upper_v
-
-    @field_validator("log_file", mode="before")
-    @classmethod
-    def validate_log_file(cls, v: str | Path | None) -> Path | None:
-        """Convert string to Path if provided."""
-        if v is None:
-            return None
-        return Path(v) if isinstance(v, str) else v
-
-
-def get_settings() -> Settings:
-    """Get application settings instance."""
-    return Settings()
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key = key.removeprefix("export ").strip()
+        value = value.strip().strip('"').strip("'")
+        if not key:
+            continue
+        loaded[key] = value
+        os.environ.setdefault(key, value)
+    return loaded
