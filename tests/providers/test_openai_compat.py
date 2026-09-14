@@ -18,7 +18,12 @@ from relic.providers.base import (
     ProviderUnavailableError,
     Tool,
 )
-from relic.providers.openai_compat import OpenAICompatibleProvider
+from relic.providers.openai_compat import (
+    MAX_BACKOFF_SECONDS,
+    OpenAICompatibleProvider,
+    parse_duration,
+    retry_delay,
+)
 
 BASE_URL = "https://api.example.test/v1"
 ENDPOINT = f"{BASE_URL}/chat/completions"
@@ -35,9 +40,7 @@ TOOL = Tool(
 
 
 def make_request() -> CompletionRequest:
-    return CompletionRequest(
-        task="refactor", system="sys", user="usr", tool=TOOL, source="x = 1"
-    )
+    return CompletionRequest(task="refactor", system="sys", user="usr", tool=TOOL, source="x = 1")
 
 
 def make_provider(**overrides: object) -> OpenAICompatibleProvider:
@@ -184,17 +187,8 @@ def test_persistent_rate_limiting_gives_up_and_says_so(monkeypatch: pytest.Monke
 
 
 @respx.mock
-def test_a_transport_failure_is_wrapped_with_the_provider_name() -> None:
-    respx.post(ENDPOINT).mock(side_effect=httpx.ConnectError("no route"))
-    with pytest.raises(ProviderError, match="example transport error"):
-        make_provider().complete(make_request())
-
-
-@respx.mock
 def test_an_empty_code_argument_is_rejected_rather_than_written_to_disk() -> None:
-    respx.post(ENDPOINT).mock(
-        return_value=httpx.Response(200, json=tool_call_response(code="   "))
-    )
+    respx.post(ENDPOINT).mock(return_value=httpx.Response(200, json=tool_call_response(code="   ")))
     result = make_provider().complete(make_request())
     with pytest.raises(ProviderError, match="no usable 'code'"):
         result.text("code")
@@ -210,3 +204,81 @@ def test_groq_defaults_to_an_open_weight_model_on_the_groq_host() -> None:
     provider = build("groq", ProviderConfig(name="groq"))
     assert provider.model == "openai/gpt-oss-120b"
     assert provider.available() is False  # no key in the test environment
+
+
+def test_a_duration_header_is_read_in_every_form_a_server_sends() -> None:
+    assert parse_duration("12") == 12.0
+    assert parse_duration("39.667s") == pytest.approx(39.667)
+    assert parse_duration("25m55.199s") == pytest.approx(1555.199)
+    assert parse_duration("1h2m3s") == 3723.0
+    assert parse_duration("500ms") == 0.5
+    assert parse_duration("") is None
+    assert parse_duration("soon") is None
+
+
+def test_the_servers_own_retry_timing_is_preferred_over_backoff() -> None:
+    response = httpx.Response(429, headers={"retry-after": "30"})
+    assert retry_delay(response, attempt=1) == 31.0
+
+
+def test_a_rate_limit_reset_header_is_used_when_retry_after_is_absent() -> None:
+    response = httpx.Response(429, headers={"x-ratelimit-reset-tokens": "39.667s"})
+    assert retry_delay(response, attempt=1) == pytest.approx(40.667)
+
+
+def test_a_long_wait_is_capped_at_one_window() -> None:
+    response = httpx.Response(429, headers={"retry-after": "600"})
+    assert retry_delay(response, attempt=1) == MAX_BACKOFF_SECONDS
+
+
+def test_without_a_header_it_backs_off_on_the_attempt_number() -> None:
+    response = httpx.Response(429)
+    assert retry_delay(response, attempt=1) == 2.0
+    assert retry_delay(response, attempt=3) == 6.0
+
+
+@respx.mock
+def test_a_rate_limited_call_waits_for_as_long_as_the_server_asked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    slept: list[float] = []
+    monkeypatch.setattr("relic.providers.openai_compat.time.sleep", slept.append)
+    respx.post(ENDPOINT).mock(
+        side_effect=[
+            httpx.Response(429, headers={"x-ratelimit-reset-tokens": "20s"}, json={}),
+            httpx.Response(200, json=tool_call_response()),
+        ]
+    )
+
+    make_provider().complete(make_request())
+
+    assert slept == [21.0]
+
+
+@respx.mock
+def test_a_dropped_connection_is_retried_rather_than_losing_the_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An unattended run of any length will meet one of these."""
+    monkeypatch.setattr("relic.providers.openai_compat.time.sleep", lambda _: None)
+    route = respx.post(ENDPOINT).mock(
+        side_effect=[
+            httpx.ReadError("Server disconnected without sending a response."),
+            httpx.Response(200, json=tool_call_response()),
+        ]
+    )
+
+    result = make_provider().complete(make_request())
+
+    assert result.text("summary") == "done"
+    assert route.call_count == 2
+
+
+@respx.mock
+def test_a_connection_that_never_recovers_gives_up_and_says_how_often(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("relic.providers.openai_compat.time.sleep", lambda _: None)
+    respx.post(ENDPOINT).mock(side_effect=httpx.ConnectError("no route"))
+    with pytest.raises(ProviderError, match="after 4 attempts"):
+        make_provider().complete(make_request())

@@ -17,7 +17,7 @@ from __future__ import annotations
 import tempfile
 from pathlib import Path
 
-from relic.characterize import count_tests, observe, plan_calls, render_tests
+from relic.characterize import observe, plan_calls, render_tests
 from relic.config import ProviderConfig
 from relic.models import Usage
 from relic.providers import register
@@ -65,9 +65,8 @@ class MockProvider:
             module_path = Path(tmp) / f"{module_name}.py"
             module_path.write_text(request.source, encoding="utf-8")
             observations = observe(module_path, plans)
-        code = render_tests(module_name, observations)
         return CompletionResult(
-            arguments={"code": code, "test_count": count_tests(code)},
+            arguments={"code": render_tests(module_name, observations)},
             model=self.model,
             usage=Usage(),
         )

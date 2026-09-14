@@ -142,7 +142,7 @@ def test_eval_scores_the_corpus_and_prints_the_table(workspace: Path) -> None:
     assert result.exit_code == 0
     assert "2 files scored" in result.stdout
     assert "success" in result.stdout
-    assert (workspace / "results" / "mock.json").is_file()
+    assert (workspace / "results" / "mock__deterministic-rewrites.json").is_file()
 
 
 def test_eval_with_a_weak_provider_disables_it_and_says_why(workspace: Path) -> None:
@@ -201,3 +201,16 @@ def test_the_model_can_be_overridden_on_the_command_line(workspace: Path) -> Non
         app, ["refactor", "legacy.py", "--provider", "mock", "--model", "custom", "--dry-run"]
     )
     assert result.exit_code == 0
+
+
+def test_eval_with_only_unconfigured_providers_points_at_the_offline_one(
+    workspace: Path,
+) -> None:
+    """A clone with no keys should be told what does work, not just fail."""
+    (workspace / "relic.toml").write_text(
+        CONFIG.replace("[providers.mock]", "[providers.groq]"), encoding="utf-8"
+    )
+    result = runner.invoke(app, ["eval"])
+    assert result.exit_code == 1
+    assert "skipped, not configured" in result.stdout
+    assert "relic eval --provider mock" in result.stderr

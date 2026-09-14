@@ -6,6 +6,7 @@ import ast
 
 import pytest
 
+from relic.characterize import count_tests
 from relic.config import ProviderConfig
 from relic.prompts import REFACTOR_TOOL, TESTGEN_TOOL, build_request
 from relic.providers import build
@@ -23,7 +24,7 @@ def test_mock_generates_a_runnable_suite_from_real_execution(legacy_source: str)
     result = provider.complete(build_request("testgen", legacy_source, "legacy"))
     code = result.text("code")
     ast.parse(code)
-    assert result.arguments["test_count"] >= 4
+    assert count_tests(code) >= 4
     assert "calculate_total" in code
 
 
@@ -73,7 +74,9 @@ def test_an_unknown_task_is_rejected() -> None:
         provider.complete(request)
 
 
-def test_both_task_tools_declare_the_arguments_the_pipeline_reads() -> None:
-    assert "code" in REFACTOR_TOOL.required_keys()
-    assert "summary" in REFACTOR_TOOL.required_keys()
-    assert "code" in TESTGEN_TOOL.required_keys()
+def test_both_task_tools_declare_only_arguments_the_pipeline_reads() -> None:
+    """Every optional field in a tool schema is a way for a weaker model to fail."""
+    assert REFACTOR_TOOL.required_keys() == ("code", "summary")
+    assert TESTGEN_TOOL.required_keys() == ("code",)
+    assert set(TESTGEN_TOOL.parameters["properties"]) == {"code"}
+    assert set(REFACTOR_TOOL.parameters["properties"]) == {"code", "summary"}

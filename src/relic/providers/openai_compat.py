@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from typing import Any
 
@@ -26,10 +27,19 @@ from relic.providers.base import (
 
 logger = get_logger(__name__)
 
-MAX_ATTEMPTS = 3
+MAX_ATTEMPTS = 4
 BACKOFF_SECONDS = 2.0
+# A rate-limit window is a minute, so waiting slightly longer than one is the
+# most a single retry ever needs.
+MAX_BACKOFF_SECONDS = 65.0
 REQUEST_TIMEOUT_SECONDS = 120.0
 _RETRYABLE_STATUS = frozenset({408, 409, 429, 500, 502, 503, 504})
+
+# Servers say when to come back, in two ways. Retry-After is the standard one;
+# the x-ratelimit-reset-* pair is what Groq sends alongside a 429, in Go
+# duration form ("39.667s", "25m55.199s").
+_RETRY_HEADERS = ("retry-after", "x-ratelimit-reset-tokens", "x-ratelimit-reset-requests")
+_DURATION_PATTERN = re.compile(r"(\d+(?:\.\d+)?)(h|ms|m|s)")
 
 
 class OpenAICompatibleProvider:
@@ -102,7 +112,20 @@ class OpenAICompatibleProvider:
         last_error = ""
         try:
             for attempt in range(1, MAX_ATTEMPTS + 1):
-                response = client.post(url, headers=self._headers(), json=payload)
+                # A dropped connection is retried like a 503. An unattended run
+                # of any length will meet one, and losing a file to it wastes
+                # the tokens already spent on that file.
+                try:
+                    response = client.post(url, headers=self._headers(), json=payload)
+                except httpx.HTTPError as exc:
+                    last_error = f"transport error: {exc}"
+                    if attempt == MAX_ATTEMPTS:
+                        raise ProviderError(
+                            f"{self._name} {last_error} after {MAX_ATTEMPTS} attempts"
+                        ) from exc
+                    self._wait(BACKOFF_SECONDS * attempt, attempt, last_error)
+                    continue
+
                 if response.status_code == httpx.codes.OK:
                     parsed: dict[str, Any] = response.json()
                     return parsed
@@ -114,18 +137,23 @@ class OpenAICompatibleProvider:
                     )
                 if response.status_code not in _RETRYABLE_STATUS or attempt == MAX_ATTEMPTS:
                     raise ProviderError(f"{self._name} call failed: {last_error}")
-                delay = BACKOFF_SECONDS * attempt
-                logger.warning(
-                    "provider retry",
-                    extra={"provider": self._name, "attempt": attempt, "status": last_error},
-                )
-                time.sleep(delay)
-        except httpx.HTTPError as exc:
-            raise ProviderError(f"{self._name} transport error: {exc}") from exc
+                self._wait(retry_delay(response, attempt), attempt, last_error)
         finally:
             if owns_client:
                 client.close()
         raise ProviderError(f"{self._name} call failed after {MAX_ATTEMPTS} attempts: {last_error}")
+
+    def _wait(self, delay: float, attempt: int, reason: str) -> None:
+        logger.warning(
+            "provider retry",
+            extra={
+                "provider": self._name,
+                "attempt": attempt,
+                "sleep_s": round(delay, 1),
+                "status": reason,
+            },
+        )
+        time.sleep(delay)
 
     def _parse(self, body: dict[str, Any], request: CompletionRequest) -> CompletionResult:
         choices = body.get("choices") or []
@@ -159,6 +187,37 @@ class OpenAICompatibleProvider:
                 completion_tokens=int(usage_data.get("completion_tokens", 0)),
             ),
         )
+
+
+def parse_duration(raw: str) -> float | None:
+    """Read a wait in seconds from a header value.
+
+    Accepts a bare number of seconds and Go duration strings, which is what
+    rate-limit reset headers actually contain.
+    """
+    text = raw.strip()
+    if not text:
+        return None
+    try:
+        return float(text)
+    except ValueError:
+        pass
+    units = {"h": 3600.0, "m": 60.0, "s": 1.0, "ms": 0.001}
+    matches = _DURATION_PATTERN.findall(text)
+    if not matches:
+        return None
+    return sum(float(amount) * units[unit] for amount, unit in matches)
+
+
+def retry_delay(response: httpx.Response, attempt: int) -> float:
+    """How long to wait before retrying, preferring what the server said."""
+    for header in _RETRY_HEADERS:
+        value = response.headers.get(header)
+        seconds = parse_duration(value) if value else None
+        if seconds is not None and seconds > 0:
+            # A second of slack, because the window closes on the server clock.
+            return min(seconds + 1.0, MAX_BACKOFF_SECONDS)
+    return min(BACKOFF_SECONDS * attempt, MAX_BACKOFF_SECONDS)
 
 
 def _describe(response: httpx.Response) -> str:

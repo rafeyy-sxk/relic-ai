@@ -195,6 +195,7 @@ def eval_command(
         _fail("No providers are enabled. Add one under [providers] in relic.toml.")
 
     results_dir = Path(config.eval.results_dir)
+    scored = 0
     for name in names:
         try:
             if model:
@@ -207,8 +208,18 @@ def eval_command(
         except (ProviderError, EvalError) as error:
             typer.secho(f"{name}: {error}", err=True, fg=typer.colors.YELLOW)
             continue
+        scored += 1
         path = save_record(record, results_dir)
         typer.echo(f"{name}: {len(record.results)} files scored -> {path}")
+
+    if scored == 0:
+        typer.secho(
+            "Nothing ran. Every enabled provider needs a key that is not set.\n"
+            "Add one to .env, or score the offline baseline with: relic eval --provider mock",
+            err=True,
+            fg=typer.colors.YELLOW,
+        )
+        raise typer.Exit(code=1)
 
     scores = load_scores(results_dir)
     decisions = apply_thresholds(config, scores)

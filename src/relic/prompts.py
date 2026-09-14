@@ -11,6 +11,11 @@ from relic.providers.base import CompletionRequest, Task, Tool
 
 MAX_SOURCE_CHARS = 24_000
 
+# Both schemas carry only fields the pipeline actually reads. An earlier version
+# also asked for a test_count, which is derivable from the code and was not used
+# for anything; smaller models sent null for it and the API rejected the whole
+# call with "expected integer, but got null". Every optional field in a tool
+# schema is a way for a weaker model to fail, so there are none.
 TESTGEN_TOOL = Tool(
     name="submit_tests",
     description="Submit a complete pytest module that pins the current behaviour of the source.",
@@ -20,10 +25,6 @@ TESTGEN_TOOL = Tool(
             "code": {
                 "type": "string",
                 "description": "The complete pytest module source, ready to write to a file.",
-            },
-            "test_count": {
-                "type": "integer",
-                "description": "How many test functions the module defines.",
             },
         },
         "required": ["code"],
