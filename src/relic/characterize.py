@@ -221,10 +221,27 @@ def render_tests(module_name: str, observations: list[Observation]) -> str:
         "describe what the code ought to do.",
         '"""',
         "",
+        "import importlib.util",
+        "import pathlib",
+        "import sys",
+        "",
         "import pytest",
         "",
-        f"from {module_name} import *  # noqa: F403",
-        f"import {module_name} as subject_module  # noqa: F401",
+        # The suite is committed next to the module it covers, which inside a
+        # package means `from <stem> import *` does not resolve: the file is
+        # `myapp.test_pricing` and there is no top-level `pricing`. Loading the
+        # sibling by path works in a package, in a flat layout and in the
+        # sandbox, which are the three places this file has to run.
+        "_spec = importlib.util.spec_from_file_location(",
+        f'    "{module_name}", pathlib.Path(__file__).with_name("{module_name}.py")',
+        ")",
+        "assert _spec is not None and _spec.loader is not None",
+        "subject_module = importlib.util.module_from_spec(_spec)",
+        f'sys.modules["{module_name}"] = subject_module',
+        "_spec.loader.exec_module(subject_module)",
+        "globals().update(",
+        '    {k: v for k, v in vars(subject_module).items() if not k.startswith("_")}',
+        ")",
         "",
     ]
     for observation in usable:

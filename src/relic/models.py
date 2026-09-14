@@ -58,7 +58,12 @@ class Candidate:
 
 @dataclass(frozen=True)
 class TestRun:
-    """The result of executing a pytest suite once, in a sandbox."""
+    """The result of executing a pytest suite once, in a sandbox.
+
+    `timed_out` is kept apart from `passed` on purpose. A suite that hangs has
+    not demonstrated anything, in either direction, and the mutation guard
+    needs to be able to tell that from a suite that noticed a defect.
+    """
 
     passed: bool
     returncode: int
@@ -66,9 +71,12 @@ class TestRun:
     failed: int
     duration_s: float
     output: str = ""
+    timed_out: bool = False
 
     @property
     def summary(self) -> str:
+        if self.timed_out:
+            return "timed out"
         if self.returncode == _PYTEST_NO_TESTS_COLLECTED:
             return "no tests collected"
         state = "passed" if self.passed else "failed"
@@ -81,11 +89,19 @@ _PYTEST_NO_TESTS_COLLECTED = 5
 
 @dataclass(frozen=True)
 class MutationReport:
-    """How many planted defects the generated suite actually caught."""
+    """How many planted defects the generated suite actually caught.
+
+    `total` counts the mutants the suite was actually able to judge. A mutant
+    whose run timed out is counted in `timed_out` and left out of `total`,
+    because a hang is a mutant the suite provably never evaluated and banking
+    it as a kill inflates the score of exactly the weak suites this gate exists
+    to reject.
+    """
 
     total: int
     killed: int
     survivors: tuple[str, ...] = ()
+    timed_out: int = 0
 
     @property
     def score(self) -> float:
@@ -96,7 +112,10 @@ class MutationReport:
 
     @property
     def summary(self) -> str:
-        return f"{self.killed}/{self.total} mutants killed ({self.score:.0%})"
+        text = f"{self.killed}/{self.total} mutants killed ({self.score:.0%})"
+        if self.timed_out:
+            text += f", {self.timed_out} timed out and were not judged"
+        return text
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -104,6 +123,7 @@ class MutationReport:
             "killed": self.killed,
             "score": round(self.score, 4),
             "survivors": list(self.survivors),
+            "timed_out": self.timed_out,
         }
 
 
@@ -195,6 +215,7 @@ class FileResult:
                 total=int(mutation_data["total"]),
                 killed=int(mutation_data["killed"]),
                 survivors=tuple(mutation_data.get("survivors", ())),
+                timed_out=int(mutation_data.get("timed_out", 0)),
             )
             if mutation_data
             else None

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from relic.characterize import observe, plan_calls, render_tests
 from relic.models import MutationReport
-from relic.mutation import OPERATORS, evaluate, generate_mutants
+from relic.mutation import DEFAULT_MAX_MUTANTS, OPERATORS, evaluate, generate_mutants
 
 SOURCE = textwrap.dedent(
     """
@@ -102,3 +102,102 @@ def test_a_report_round_trips_through_its_dict_form() -> None:
     assert data["score"] == 0.7
     assert data["survivors"] == ["comparison: Lt -> GtE"]
     assert report.summary == "7/10 mutants killed (70%)"
+
+
+SPREAD_SOURCE = textwrap.dedent(
+    """
+    def first(n):
+        return n + 1
+
+
+    def second(n):
+        return n + 2
+
+
+    def third(n):
+        return n + 3
+
+
+    def fourth(n):
+        return n + 4
+
+
+    def fifth(n):
+        return n + 5
+
+
+    def sixth(n):
+        return n + 6
+
+
+    def seventh(n):
+        return n + 7
+
+
+    def eighth(n):
+        return n + 8
+    """
+).lstrip()
+
+
+def _symbols_touched(source: str, limit: int) -> set[str]:
+    """Which top-level definitions actually received a planted defect."""
+    import ast
+
+    original = {
+        node.name: ast.unparse(node)
+        for node in ast.parse(source).body
+        if isinstance(node, ast.FunctionDef)
+    }
+    touched = set()
+    for mutant in generate_mutants(source, limit=limit):
+        changed = {
+            node.name: ast.unparse(node)
+            for node in ast.parse(mutant.source).body
+            if isinstance(node, ast.FunctionDef)
+        }
+        touched |= {name for name, body in original.items() if changed.get(name) != body}
+    return touched
+
+
+def test_a_capped_run_reaches_the_bottom_of_the_file_and_not_only_the_top() -> None:
+    """The cap used to take ordinals 0, 1, 2 of each operator, which is the top.
+
+    Eight functions, sixteen sites (`n + k` is an arithmetic site and a constant
+    site), and the default budget of twelve. Taking each operator's first six
+    ordinals stops at the sixth function and certifies the suite against
+    three-quarters of the file. Spreading them reaches the last one.
+    """
+    touched = _symbols_touched(SPREAD_SOURCE, limit=DEFAULT_MAX_MUTANTS)
+    assert "first" in touched, touched
+    assert "eighth" in touched, touched
+    assert len(touched) >= 7, touched
+
+
+def test_every_operator_that_has_a_site_still_gets_one_under_the_cap() -> None:
+    """Spreading must not cost operator coverage: both guarantees hold at once."""
+    mutants = generate_mutants(SOURCE, limit=DEFAULT_MAX_MUTANTS)
+    assert {m.operator for m in mutants} == set(OPERATORS)
+
+
+def test_a_mutant_identical_to_the_original_is_never_reported_as_a_survivor() -> None:
+    """`value + 1` is a no-op past 2**53, and the result was filed as a survivor."""
+    source = "EPSILON = 1e+300\n\n\ndef scale(x):\n    return x * EPSILON\n"
+    import ast
+
+    baseline = ast.unparse(ast.parse(source))
+    mutants = generate_mutants(source, limit=12)
+    assert mutants, "control: this source does have mutable sites"
+    assert all(ast.unparse(ast.parse(m.source)) != baseline for m in mutants)
+
+
+def test_a_mutant_whose_run_hangs_is_not_counted_as_killed() -> None:
+    """A hang is a mutant the suite provably never judged. It is not a kill."""
+    source = "def countdown(n):\n    while n > 0:\n        n = n - 1\n    return n\n"
+    suite = "from subject import countdown\n\n\ndef test_zero():\n    assert countdown(3) == 0\n"
+    report = evaluate("subject", source, suite, limit=12, timeout=2)
+
+    assert report.timed_out >= 1, "Sub -> Add makes that loop run forever"
+    assert report.total == len(generate_mutants(source, limit=12)) - report.timed_out
+    assert "timed out and were not judged" in report.summary
+    assert report.killed <= report.total

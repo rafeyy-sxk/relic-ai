@@ -39,7 +39,7 @@ from relic.models import FileResult, Outcome, Usage
 from relic.mutation import evaluate as evaluate_mutants
 from relic.prompts import build_request
 from relic.providers.base import Provider, ProviderError
-from relic.sandbox import run_suite_against
+from relic.sandbox import requirements_missing, run_suite_against
 
 logger = get_logger(__name__)
 
@@ -81,6 +81,10 @@ def refactor_file(
             wall_time_s=time.monotonic() - started,
             **fields,  # type: ignore[arg-type]
         )
+
+    unusable = requirements_missing()
+    if unusable:
+        return finish(Outcome.ERROR, unusable)
 
     try:
         original = path.read_text(encoding="utf-8")

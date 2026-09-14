@@ -161,16 +161,24 @@ def load_record(path: Path) -> EvalRecord:
 
 
 def load_records(results_dir: Path) -> list[EvalRecord]:
-    """Every stored record, sorted by provider name."""
+    """Every stored record, sorted by provider name.
+
+    `evals/results/` is committed and append-only across versions, so a record
+    this version cannot read is the expected state rather than an edge case. An
+    unreadable one degrades to a missing row; it must not take out `relic
+    eval`, `relic scorecard` and `relic scorecard --why` together. `ValueError`
+    is the one that used to escape: `Outcome("...")` raises it for an outcome
+    name a later version introduced.
+    """
     if not results_dir.is_dir():
         return []
     records = []
     for path in sorted(results_dir.glob("*.json")):
         try:
             records.append(load_record(path))
-        except (json.JSONDecodeError, KeyError) as error:
+        except (OSError, ValueError, KeyError, TypeError) as error:
             logger.warning(
                 "skipping unreadable record",
-                extra={"path": str(path), "error": str(error)},
+                extra={"path": str(path), "error": f"{type(error).__name__}: {error}"},
             )
     return records

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
 import textwrap
 from pathlib import Path
 
@@ -123,3 +125,40 @@ def test_a_module_that_fails_to_import_yields_no_observations(tmp_path: Path) ->
 
 def test_counting_tests_in_unparseable_source_is_zero() -> None:
     assert count_tests("def test_(:\n") == 0
+
+
+def test_the_generated_suite_can_be_collected_inside_a_package(tmp_path: Path) -> None:
+    """The suite is committed beside the module, which is usually inside a package.
+
+    `from pricing import *` does not resolve there: pytest imports the file as
+    `myapp.test_pricing` and there is no top-level `pricing`. The deliverable of
+    a successful run is a branch holding the refactor and its safety net, so a
+    net that cannot be collected in the repository it was committed to is half
+    the value proposition missing.
+    """
+    package = tmp_path / "myapp"
+    package.mkdir()
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    module = package / "pricing.py"
+    module.write_text(
+        "def discount(total, rate):\n"
+        "    if total > 100:\n"
+        "        return total - total * rate\n"
+        "    return total\n",
+        encoding="utf-8",
+    )
+
+    observations = observe(module, plan_calls(module.read_text()))
+    (package / "test_pricing.py").write_text(
+        render_tests("pricing", observations), encoding="utf-8"
+    )
+
+    completed = subprocess.run(
+        [sys.executable, "-m", "pytest", "myapp/test_pricing.py", "-q", "-p", "no:cacheprovider"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert "passed" in completed.stdout
