@@ -9,6 +9,7 @@ from relic.gitops import current_branch, is_clean, run_git
 from relic.models import Outcome
 from relic.pipeline import refactor_file
 from relic.providers import build
+from relic.providers.base import Provider
 
 REFACTORABLE = (
     "def total(items):\n"
@@ -19,7 +20,7 @@ REFACTORABLE = (
 )
 
 
-def mock_provider() -> object:
+def mock_provider() -> Provider:
     return build("mock", ProviderConfig(name="mock"))
 
 

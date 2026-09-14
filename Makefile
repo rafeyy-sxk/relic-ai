@@ -12,15 +12,16 @@ install: ## Create the venv and install relic with dev extras
 	$(PY) -m pip install -U pip
 	$(PY) -m pip install -e ".[dev]"
 
-lint: ## Static lint
+lint: ## Static lint, including the formatting gate CI runs
 	$(BIN)/ruff check src tests
+	$(BIN)/ruff format --check src tests
 
 fmt: ## Apply formatting and import order
 	$(BIN)/ruff format src tests
 	$(BIN)/ruff check --fix src tests
 
-type: ## Strict type check
-	$(BIN)/mypy --strict src
+type: ## Strict type check, over the source and the tests
+	$(BIN)/mypy --strict src tests
 
 test: ## Unit tests
 	$(BIN)/pytest

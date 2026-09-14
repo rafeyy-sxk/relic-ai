@@ -12,6 +12,7 @@ from relic.gitops import current_branch, run_git
 from relic.ledger import RunLedger
 from relic.models import FileResult, Outcome
 from relic.providers import build
+from relic.providers.base import Provider
 from relic.watcher import WatchError, WatchOptions, watch
 
 REFACTORABLE = textwrap.dedent(
@@ -44,7 +45,7 @@ def make_config(root: Path, **run: object) -> Config:
     )
 
 
-def mock_provider() -> object:
+def mock_provider() -> Provider:
     return build("mock", ProviderConfig(name="mock"))
 
 

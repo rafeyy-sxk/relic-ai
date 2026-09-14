@@ -299,10 +299,11 @@ def test_a_recovered_provider_is_switched_back_on(tmp_path: Path) -> None:
         config, [score(record_of("groq", [Outcome.REFACTORED] * 4))], now=WHEN
     )
 
+    recovered = config.providers["groq"]
     assert [d.action for d in decisions] == ["re-enabled"]
-    assert config.providers["groq"].enabled is True
-    assert len(config.providers["groq"].decisions) == 2
-    assert "at or above the 60% threshold" in config.providers["groq"].decisions[1]["reason"]
+    assert recovered.enabled is True
+    assert len(recovered.decisions) == 2
+    assert "at or above the 60% threshold" in recovered.decisions[1]["reason"]
 
 
 def test_a_provider_a_person_disabled_is_never_switched_back_on(tmp_path: Path) -> None:

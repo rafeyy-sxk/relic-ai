@@ -80,9 +80,10 @@ def git_repo(tmp_path: Path) -> Iterator[Path]:
 
     repo = tmp_path / "repo"
     repo.mkdir()
-    run = lambda *args: subprocess.run(  # noqa: E731
-        ["git", *args], cwd=repo, check=True, capture_output=True
-    )
+
+    def run(*args: str) -> None:
+        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+
     run("init", "-b", "main")
     run("config", "user.email", "test@example.com")
     run("config", "user.name", "Test")

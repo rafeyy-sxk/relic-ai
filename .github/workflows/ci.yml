@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [master]
   pull_request:
   workflow_dispatch:
 
@@ -47,7 +47,7 @@ jobs:
         run: ruff format --check src tests
 
       - name: Type check
-        run: mypy --strict src
+        run: mypy --strict src tests
 
       - name: Test with coverage
         run: pytest --cov --cov-report=term-missing --cov-fail-under=80
@@ -60,3 +60,22 @@ jobs:
           relic providers
           relic scan .
           relic refactor legacy_demo.py --provider mock --dry-run
+
+      - name: Offline end-to-end run that actually writes
+        # --dry-run never reaches apply.py or gitops.py. This one does: a
+        # throwaway repository, a real branch, a real commit, and a check that
+        # the checkout came back to where it started.
+        run: |
+          set -eux
+          demo="$(mktemp -d)"
+          git init -b main "$demo"
+          git -C "$demo" config user.email ci@example.com
+          git -C "$demo" config user.name CI
+          cp evals/corpus/orders.py evals/corpus/inventory.py "$demo/"
+          git -C "$demo" add .
+          git -C "$demo" commit -m seed
+          relic watch "$demo" --provider mock --max-files 2
+          test "$(git -C "$demo" rev-parse --abbrev-ref HEAD)" = main
+          test -z "$(git -C "$demo" status --porcelain --untracked-files=no)"
+          test -n "$(ls "$demo"/.relic/runs)"
+          test -n "$(ls "$demo"/.relic/logs)"
