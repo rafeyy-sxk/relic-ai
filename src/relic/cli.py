@@ -159,7 +159,14 @@ def watch_command(
         _fail(str(error))
         return
 
-    setup_logging(log_level, run_id=resume or None, log_dir=root / ".relic/logs")
+    # The full trace goes to the JSON log; the console shows the per-file lines
+    # below plus anything that actually needs attention.
+    setup_logging(
+        log_level,
+        run_id=resume or None,
+        log_dir=root / ".relic/logs",
+        console_level="WARNING",
+    )
     try:
         ledger = watch(
             root,

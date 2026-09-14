@@ -49,20 +49,24 @@ def setup_logging(
     run_id: str | None = None,
     log_dir: Path | None = None,
     quiet: bool = False,
+    console_level: str | None = None,
 ) -> Path | None:
     """Configure the `relic` logger. Returns the JSON log path, if one is open.
 
     Console output goes to stderr so that machine-readable command output on
-    stdout stays pipeable.
+    stdout stays pipeable. `console_level` raises the bar for the console only,
+    which is how an unattended run keeps its full trace in the JSON log without
+    interleaving it with the per-file lines a person is reading.
     """
     logger = logging.getLogger("relic")
-    logger.setLevel(getattr(logging, level.upper(), logging.INFO))
+    logger.setLevel(_level(level))
     logger.handlers.clear()
     logger.propagate = False
 
     if not quiet:
         console = logging.StreamHandler(sys.stderr)
         console.setFormatter(ConsoleFormatter())
+        console.setLevel(_level(console_level) if console_level else logging.NOTSET)
         logger.addHandler(console)
 
     if run_id is None:
@@ -75,6 +79,12 @@ def setup_logging(
     file_handler.setFormatter(JsonFormatter())
     logger.addHandler(file_handler)
     return path
+
+
+def _level(name: str) -> int:
+    """Resolve a level name, defaulting to INFO for anything unrecognised."""
+    resolved = getattr(logging, name.upper(), logging.INFO)
+    return resolved if isinstance(resolved, int) else logging.INFO
 
 
 def get_logger(name: str) -> logging.Logger:

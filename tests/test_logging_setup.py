@@ -63,3 +63,18 @@ def test_an_unknown_level_falls_back_to_info(tmp_path: Path) -> None:
 def test_the_logger_name_is_namespaced_once() -> None:
     assert get_logger("relic.scanner").name == "relic.scanner"
     assert get_logger("scanner").name == "relic.scanner"
+
+
+def test_the_console_can_be_quieter_than_the_file(tmp_path: Path) -> None:
+    """An unattended run keeps its full trace without cluttering the terminal."""
+    path = setup_logging("INFO", run_id="run", log_dir=tmp_path, console_level="WARNING")
+    assert path is not None
+
+    relic_logger = logging.getLogger("relic")
+    console, file_handler = relic_logger.handlers
+    assert console.level == logging.WARNING
+    assert file_handler.level == logging.NOTSET
+
+    get_logger("relic.test").info("routine progress")
+    file_handler.flush()
+    assert "routine progress" in path.read_text()
