@@ -183,3 +183,30 @@ def test_the_sandbox_says_so_when_pytest_is_not_installed(
     message = requirements_missing()
     assert "pytest is not importable" in message
     assert "pip install pytest" in message
+
+
+def test_the_timeout_holds_even_against_a_process_that_leaves_the_group() -> None:
+    """The group kill does not reach a `setsid` grandchild, and it holds the pipes.
+
+    Reading them again after the kill blocks for as long as that process feels
+    like living: a declared 2-second timeout measured at 15.1 seconds. The
+    timeout is a bound on the run, not a suggestion, so the pipes are closed
+    rather than read.
+    """
+    escaping = (
+        "import os\n"
+        "import time\n\n\n"
+        "def test_escape():\n"
+        "    if os.fork() == 0:\n"
+        "        os.setsid()\n"
+        "        if os.fork() == 0:\n"
+        "            time.sleep(15)\n"
+        "        os._exit(0)\n"
+        "    time.sleep(600)\n"
+    )
+    started = time.monotonic()
+    run = run_suite_against("subject", MODULE, escaping, timeout=2)
+    elapsed = time.monotonic() - started
+
+    assert run.timed_out is True
+    assert elapsed < 6, f"the timeout did not bound the run: {elapsed:.1f}s"

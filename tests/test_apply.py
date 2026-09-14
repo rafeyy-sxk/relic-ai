@@ -212,3 +212,26 @@ def test_a_write_failure_outside_a_repository_puts_the_original_back(tmp_path: P
     assert result.outcome is Outcome.ERROR
     assert "could not write the result" in result.detail
     assert loose.read_text() == REFACTORABLE
+
+
+def test_a_repository_with_no_commits_gets_a_verdict_not_an_exception(
+    tmp_path: Path,
+) -> None:
+    """`git rev-parse --abbrev-ref HEAD` fails there, and `is_clean` says clean.
+
+    Reading the current branch is a git call like any other. Outside the
+    try/except it was an exception escaping a function whose callers are
+    promised a verdict, which takes the whole unattended run with it.
+    """
+    repo = tmp_path / "fresh"
+    repo.mkdir()
+    run_git(repo, "init", "-q", "-b", "main")
+    run_git(repo, "config", "user.email", "test@example.com")
+    run_git(repo, "config", "user.name", "Test")
+    target = repo / "legacy.py"
+    target.write_text(REFACTORABLE, encoding="utf-8")
+
+    result = refactor_file(target, mock_provider(), config_for(repo), repo=repo)
+
+    assert result.outcome is Outcome.ERROR
+    assert "could not read the current branch" in result.detail

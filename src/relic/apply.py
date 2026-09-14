@@ -204,7 +204,14 @@ def apply_result(
 
     created = [p for p in (test_path,) if p is not None and not p.exists()]
     branch = branch_name(config.run.branch_prefix, path.stem)
-    previous = current_branch(repo)
+    try:
+        # Not a formality: `git rev-parse --abbrev-ref HEAD` fails in a
+        # repository with no commits yet, and `is_clean` calls that one clean.
+        # Outside a try this is an exception escaping a function whose callers
+        # are promised a verdict, and it takes the whole unattended run with it.
+        previous = current_branch(repo)
+    except (GitError, OSError) as error:
+        return ApplyFailure(f"could not read the current branch: {error}")
     committed = False
     try:
         create_branch(repo, branch)

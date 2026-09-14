@@ -135,9 +135,10 @@ class Config:
             if p.decisions:
                 entry["decisions"] = [dict(d) for d in p.decisions]
             providers[name] = _keeping_unknowns(entry, raw_providers.get(name))
-        # A provider table this version could not parse — a list where a table
+        # A provider entry this version could not parse — a list where a table
         # belongs, say — is still the operator's text, and dropping it silently
-        # is the same defect as dropping a key.
+        # is the same defect as dropping a key. (A `providers` key that is not a
+        # table at all is replaced: there is nowhere to write a decision to.)
         providers = _keeping_unknowns(providers, raw_providers)
         known: dict[str, Any] = {
             "run": {
@@ -191,19 +192,30 @@ def _keeping_unknowns(known: dict[str, Any], raw: Any) -> dict[str, Any]:
     return {**known, **{key: value for key, value in raw.items() if key not in known}}
 
 
-def find_upwards(base: Path, filename: str) -> Path | None:
-    """The nearest `filename` at or above `base`, stopping at a repository root.
+def repository_root(start: Path) -> Path | None:
+    """The nearest ancestor holding a `.git`, or None. A worktree's is a file."""
+    for directory in (start, *start.parents):
+        if (directory / ".git").exists():
+            return directory
+    return None
 
-    Stopping at the `.git` directory is what keeps this from wandering into a
-    parent project, or into the home directory, looking for configuration that
-    was never meant for this repository.
+
+def find_upwards(base: Path, filename: str) -> Path | None:
+    """The nearest `filename` at or above `base`, bounded by the repository.
+
+    The search only leaves the starting directory when there is a repository to
+    bound it. Without that it walks to the filesystem root, and a `relic
+    refactor` on a loose file in a scratch directory quietly loads somebody's
+    `$HOME/.env` — which is a surprising way to acquire a provider key and
+    spend money.
     """
-    start = base if base.is_dir() else base.parent
-    for directory in (start.resolve(), *start.resolve().parents):
+    start = (base if base.is_dir() else base.parent).resolve()
+    ceiling = repository_root(start) or start
+    for directory in (start, *start.parents):
         candidate = directory / filename
         if candidate.is_file():
             return candidate
-        if (directory / ".git").exists():
+        if directory == ceiling:
             break
     return None
 

@@ -181,3 +181,27 @@ def test_a_record_carries_its_token_total(tmp_path: Path) -> None:
     record = EvalRecord(provider="p", model="m", run_at="now", corpus="c", corpus_files=0)
     path = save_record(record, results_dir)
     assert json.loads(path.read_text())["usage"]["total_tokens"] == 0
+
+
+def test_a_record_whose_results_are_not_objects_is_skipped_not_fatal(
+    tmp_path: Path,
+) -> None:
+    """A string iterates into characters, and a character has no `.get`.
+
+    `evals/results/` is committed and append-only across versions, so one
+    unreadable file must degrade to a missing row rather than take out `relic
+    eval`, `relic scorecard` and `--why` together.
+    """
+    results = tmp_path / "results"
+    results.mkdir()
+    (results / "broken.json").write_text(
+        json.dumps({"provider": "x", "model": "m", "results": "oops"}), encoding="utf-8"
+    )
+    good = EvalRecord(
+        provider="mock", model="m", run_at="now", corpus="c", corpus_files=0, results=[]
+    )
+    save_record(good, results)
+
+    loaded = load_records(results)
+
+    assert [r.provider for r in loaded] == ["mock"], "control: the good record still loads"

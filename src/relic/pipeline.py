@@ -64,7 +64,35 @@ def refactor_file(
     repo: Path | None = None,
     options: PipelineOptions | None = None,
 ) -> FileResult:
-    """Take one file through every gate. Never raises; always returns a verdict."""
+    """Take one file through every gate. Never raises; always returns a verdict.
+
+    The wrapper is what makes that sentence true rather than intended. `watch`
+    calls this in a loop with no handler of its own, so an exception escaping
+    here does not cost one file: it costs every remaining file, the ledger's
+    finish, and the summary the operator was going to read.
+    """
+    try:
+        return _refactor_file(path, provider, config, repo=repo, options=options)
+    except Exception as error:
+        logger.exception("unexpected failure", extra={"path": str(path)})
+        return FileResult(
+            path=str(path),
+            outcome=Outcome.ERROR,
+            detail=f"unexpected failure: {type(error).__name__}: {error}",
+            provider=provider.name,
+            model=provider.model,
+        )
+
+
+def _refactor_file(
+    path: Path,
+    provider: Provider,
+    config: Config,
+    *,
+    repo: Path | None = None,
+    options: PipelineOptions | None = None,
+) -> FileResult:
+    """The gates themselves. Call `refactor_file`."""
     opts = options or PipelineOptions()
     started = time.monotonic()
     module_name = path.stem

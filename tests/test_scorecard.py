@@ -485,3 +485,31 @@ def test_a_re_enable_adopts_the_model_that_cleared_the_bar(tmp_path: Path) -> No
     recovered = config.providers["groq"]
     assert recovered.enabled is True
     assert recovered.model == "new", "the model that earned the reversal is the one it gets"
+
+
+def test_disabling_a_provider_leaves_a_pinned_model_alone(tmp_path: Path) -> None:
+    """A disable is a decision about the provider, not about which model to use.
+
+    Writing the judged model there hands the operator a model they never chose
+    the moment they do what the docstring tells them and set `enabled = true`
+    again, with nothing in the reason saying so.
+    """
+    config = Config(
+        path=tmp_path / "relic.toml",
+        eval=EvalConfig(min_success_rate=0.7, min_samples=4),
+        providers={"openai": ProviderConfig(name="openai", model="gpt-4")},
+    )
+    rows = [
+        score(
+            record_with_model(
+                "openai", "gpt-3.5-turbo", [Outcome.REFACTORED] * 4 + [Outcome.ERROR] * 6
+            )
+        ),
+        score(record_with_model("openai", "gpt-4", [Outcome.REFACTORED] * 3 + [Outcome.ERROR] * 7)),
+    ]
+
+    decisions = apply_thresholds(config, rows, now=WHEN)
+
+    assert [d.action for d in decisions] == ["disabled"]
+    assert config.providers["openai"].enabled is False
+    assert config.providers["openai"].model == "gpt-4", "the pin is the operator's"

@@ -106,9 +106,25 @@ class MutationReport:
     timed_out: int = 0
 
     @property
+    def planted(self) -> int:
+        return self.total + self.timed_out
+
+    @property
+    def judged_enough(self) -> bool:
+        """Whether enough of the planted defects were actually evaluated.
+
+        Excluding timed-out mutants from the score is right, and on its own it
+        opens the door the other way: eleven of twelve hanging and the twelfth
+        killed is 100%, which would clear any threshold on a sample of one. At
+        least half the planted defects have to have been judged for the share
+        to mean anything.
+        """
+        return self.planted > 0 and self.total * 2 >= self.planted
+
+    @property
     def score(self) -> float:
-        """Share of mutants the suite detected. No mutants means no evidence."""
-        if self.total == 0:
+        """Share of mutants the suite detected. No sample means no evidence."""
+        if self.total == 0 or not self.judged_enough:
             return 0.0
         return self.killed / self.total
 
@@ -116,7 +132,9 @@ class MutationReport:
     def summary(self) -> str:
         text = f"{self.killed}/{self.total} mutants killed ({self.score:.0%})"
         if self.timed_out:
-            text += f", {self.timed_out} timed out and were not judged"
+            text += f", {self.timed_out} of {self.planted} timed out and were not judged"
+        if self.planted and not self.judged_enough:
+            text += "; too few were judged to score"
         return text
 
     def to_dict(self) -> dict[str, Any]:
@@ -179,6 +197,9 @@ class FileResult:
     usage: Usage = field(default_factory=Usage)
     wall_time_s: float = 0.0
     evidence: dict[str, str] = field(default_factory=dict)
+    # How many times this run has taken this file through the pipeline. Only an
+    # error is ever retried, and only once; see `RunLedger.completed_paths`.
+    attempts: int = 1
 
     @property
     def complexity_delta(self) -> int:
@@ -207,6 +228,7 @@ class FileResult:
             "usage": self.usage.to_dict(),
             "wall_time_s": round(self.wall_time_s, 3),
             "evidence": self.evidence,
+            "attempts": self.attempts,
         }
 
     @classmethod
@@ -244,4 +266,5 @@ class FileResult:
             ),
             wall_time_s=float(data.get("wall_time_s", 0.0)),
             evidence=dict(data.get("evidence") or {}),
+            attempts=int(data.get("attempts", 1)),
         )

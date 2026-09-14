@@ -13,8 +13,9 @@ no `OPENAI_API_KEY`, no `AWS_*`, nothing else you have exported. `HOME` and
 `TMPDIR` point at the throwaway directory, so code that writes to "the home
 directory" writes there and it is deleted afterwards. The child is started in
 its own process group and the whole group is killed on timeout and again on
-teardown, so a suite that hangs or spawns a background process cannot outlive
-the run.
+teardown, so a suite that hangs or leaves a background process behind does not
+outlive the run. A process that deliberately takes itself out of the group with
+`setsid` survives that, and the timeout does not wait for it.
 
 **What this is not.** It is not a security boundary. The suite runs as you, on
 your machine, with your uid. It can still open the network, and it can still
@@ -26,6 +27,7 @@ would not run.
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import os
 import re
@@ -44,6 +46,9 @@ from relic.models import TestRun
 
 DEFAULT_TIMEOUT_SECONDS = 120
 MAX_CAPTURED_OUTPUT = 4000
+# How long to wait for a killed child to be reaped. It has had SIGKILL, so
+# this is generous rather than load-bearing.
+REAP_TIMEOUT_SECONDS = 5.0
 
 # Everything the child is allowed to inherit. Anything not named here — every
 # provider key included — is simply absent from the subprocess environment.
@@ -144,6 +149,11 @@ def _kill_group(process: subprocess.Popen[str]) -> None:
     to get that, and it is wrong here: by teardown the child has usually been
     reaped, `getpgid` raises, and every process it left behind survives.
     """
+    # `communicate` has usually reaped the child by the time this runs on the
+    # success path, which leaves a narrow window where the pid could in
+    # principle be reused. Hitting anything would need the new owner of that
+    # exact pid to have made itself a group leader inside it. Accepted: the
+    # alternative is leaving escaped processes running.
     try:
         if hasattr(os, "killpg"):
             os.killpg(process.pid, signal.SIGKILL)
@@ -153,13 +163,43 @@ def _kill_group(process: subprocess.Popen[str]) -> None:
         pass
 
 
+def _give_up(process: subprocess.Popen[str], timeout: int, started: float) -> TestRun:
+    """Abandon a suite that ran too long, without waiting for it to agree.
+
+    The group kill reaches the child and everything still in its group. A
+    grandchild that took itself out of the group with `setsid` is not in it,
+    and it still holds the pipes it inherited — so reading them again here
+    blocks for exactly as long as that process feels like living, which is the
+    timeout not applying at all. Measured: a two-second timeout returning after
+    fifteen. So the pipes are closed rather than read, and the direct child is
+    reaped with a bound.
+    """
+    _kill_group(process)
+    for pipe in (process.stdout, process.stderr):
+        if pipe is not None:
+            with contextlib.suppress(OSError):
+                pipe.close()
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        process.wait(timeout=REAP_TIMEOUT_SECONDS)
+    return TestRun(
+        passed=False,
+        timed_out=True,
+        returncode=-1,
+        collected=0,
+        failed=0,
+        duration_s=time.monotonic() - started,
+        output=f"Timed out after {timeout}s.",
+    )
+
+
 def run_pytest(box: Sandbox, timeout: int = DEFAULT_TIMEOUT_SECONDS) -> TestRun:
     """Run the sandbox's suite and report what happened.
 
     A timeout is reported as a timeout rather than as a failure: a suite that
     hangs has demonstrated nothing either way, and the mutation guard must not
     bank a kill it did not earn. The whole process group is killed, so a test
-    that spawned a background process does not outlive the run.
+    that spawned a background process does not outlive the run — see `_give_up`
+    for the one that can.
     """
     started = time.monotonic()
     # -B, and clearing any cache directory, matter more here than they look.
@@ -202,17 +242,7 @@ def run_pytest(box: Sandbox, timeout: int = DEFAULT_TIMEOUT_SECONDS) -> TestRun:
     try:
         stdout, stderr = process.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
-        _kill_group(process)
-        process.communicate()
-        return TestRun(
-            passed=False,
-            timed_out=True,
-            returncode=-1,
-            collected=0,
-            failed=0,
-            duration_s=time.monotonic() - started,
-            output=f"Timed out after {timeout}s.",
-        )
+        return _give_up(process, timeout, started)
     finally:
         # Anything the suite left running belongs to the group, not to us.
         _kill_group(process)

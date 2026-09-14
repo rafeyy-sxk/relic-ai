@@ -201,3 +201,24 @@ def test_a_mutant_whose_run_hangs_is_not_counted_as_killed() -> None:
     assert report.total == len(generate_mutants(source, limit=12)) - report.timed_out
     assert "timed out and were not judged" in report.summary
     assert report.killed <= report.total
+
+
+def test_a_score_needs_a_sample_and_not_one_surviving_mutant() -> None:
+    """Excluding timeouts from the score opens the door the other way.
+
+    Eleven of twelve hanging and the twelfth killed is 100% on a sample of one,
+    which clears any threshold — the same "certifies a suite against too
+    little" failure the site plan exists to prevent, arrived at by timeout.
+    """
+    thin = MutationReport(total=1, killed=1, timed_out=11)
+    assert thin.judged_enough is False
+    assert thin.score == 0.0
+    assert "too few were judged to score" in thin.summary
+
+    half = MutationReport(total=6, killed=6, timed_out=6)
+    assert half.judged_enough is True
+    assert half.score == 1.0
+
+    clean = MutationReport(total=12, killed=9)
+    assert clean.score == 0.75
+    assert "timed out" not in clean.summary

@@ -172,3 +172,32 @@ def test_the_ledger_path_is_derived_from_the_run_id(tmp_path: Path) -> None:
 def test_loading_a_missing_ledger_raises(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError):
         RunLedger.load(tmp_path / "nope.json")
+
+
+def test_a_file_that_keeps_erroring_stops_taking_the_last_budget_slot(
+    tmp_path: Path,
+) -> None:
+    """Retrying an error is right. Retrying it forever starves everything else.
+
+    An error costs a queue slot whether or not it produced anything, so a file
+    that fails the same way every time would re-take the last slot on every
+    resume and nothing ranked behind it would ever be attempted.
+    """
+    ledger = RunLedger.create(tmp_path, "mock", "m1", ledger_dir=tmp_path / "runs", max_files=2)
+
+    ledger.record(make_result("a.py", Outcome.ERROR))
+    assert ledger.completed_paths == set(), "the first error is a retry"
+    assert ledger.remaining_budget == 2
+
+    ledger.record(make_result("a.py", Outcome.ERROR))
+    assert ledger.results[0].attempts == 2
+    assert ledger.completed_paths == {"a.py"}, "the second is a verdict"
+    assert ledger.remaining_budget == 1
+
+
+def test_the_attempt_count_survives_a_round_trip(tmp_path: Path) -> None:
+    ledger = RunLedger.create(tmp_path, "mock", "m1", ledger_dir=tmp_path / "runs")
+    ledger.record(make_result("a.py", Outcome.ERROR))
+    ledger.record(make_result("a.py", Outcome.ERROR))
+
+    assert RunLedger.load(ledger.path).results[0].attempts == 2

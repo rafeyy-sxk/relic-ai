@@ -63,6 +63,10 @@ app = typer.Typer(
 # of "disabled means not picked by default, not unavailable".
 DEFAULT_PROVIDER = ""
 
+# What a run falls back to when nothing has been configured at all. It needs no
+# key and no network, so a first run in a directory with no relic.toml works.
+OFFLINE_PROVIDER = "mock"
+
 ACTION_SENTENCE = {
     ACTION_DISABLED: "disabled in",
     ACTION_REENABLED: "re-enabled in",
@@ -76,16 +80,26 @@ LogLevelOpt = Annotated[str, typer.Option("--log-level", help="DEBUG, INFO, WARN
 
 
 def default_provider(config: Config) -> str:
-    """The provider a run with no `--provider` uses: the first enabled one.
+    """The provider a run with no `--provider` uses.
+
+    A `[providers]` table is a set of decisions and they govern: the first
+    enabled entry that is configured well enough to be called. A config that
+    lists none of them, or no config at all, has made no decision, so the
+    keyless offline provider answers instead of an error — that is the
+    zero-config first run in a directory with nothing in it, and it has to keep
+    working.
 
     Raises:
-        ProviderError: nothing is both enabled and configured.
+        ProviderError: providers are configured and none of them is usable.
     """
+    if not config.providers:
+        return OFFLINE_PROVIDER
     usable = usable_providers(config)
     if not usable:
         raise ProviderError(
             "No enabled provider is configured. Enable one under [providers] in "
-            "relic.toml and set its key, or run with --provider mock to stay offline."
+            f"{config.path.name} and set its key, or run with --provider "
+            f"{OFFLINE_PROVIDER} to stay offline."
         )
     return usable[0]
 
@@ -114,6 +128,11 @@ def _entry(config: Config, name: str, model: str) -> ProviderConfig:
     """
     entry = config.provider(name)
     return replace(entry, model=model) if model else entry
+
+
+def _source(config: Config) -> str:
+    """Where the provider choice came from, without claiming a file that is absent."""
+    return config.path.name if config.path.is_file() else "the built-in defaults"
 
 
 def _fail(message: str) -> None:
@@ -193,7 +212,7 @@ def refactor_command(
         _fail(str(error))
         return
     if not provider:
-        typer.echo(f"using provider {name} ({instance.model}) from {config.path.name}")
+        typer.echo(f"using provider {name} ({instance.model}) from {_source(config)}")
 
     repo = repo_root(root) if is_repo(root) else None
     if repo is not None:
@@ -235,7 +254,7 @@ def watch_command(
         _fail(str(error))
         return
     if not provider:
-        typer.echo(f"using provider {name} ({instance.model}) from {config.path.name}")
+        typer.echo(f"using provider {name} ({instance.model}) from {_source(config)}")
 
     # The full trace goes to the JSON log; the console shows the per-file lines
     # below plus anything that actually needs attention. The run id is minted

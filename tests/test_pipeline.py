@@ -244,3 +244,27 @@ def _real_suite(target: Path) -> str:
 
     source = target.read_text(encoding="utf-8")
     return render_tests(target.stem, observe(target, plan_calls(source)))
+
+
+def test_an_unexpected_failure_becomes_a_verdict_rather_than_an_exception(
+    legacy_module: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`watch` runs this in a loop with no handler, so an escape costs the run.
+
+    Not one file: every remaining file, the ledger's finish, and the summary.
+    """
+
+    def explode(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("something nobody predicted")
+
+    monkeypatch.setattr("relic.pipeline.measure_source", explode)
+
+    result = refactor_file(
+        legacy_module,
+        build("mock", ProviderConfig(name="mock")),
+        Config(path=legacy_module.parent / "relic.toml"),
+    )
+
+    assert result.outcome is Outcome.ERROR
+    assert "unexpected failure: RuntimeError: something nobody predicted" in result.detail
+    assert result.provider == "mock"

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from relic.config import Config, ProviderConfig, load_config, load_dotenv
+from relic.config import Config, ProviderConfig, find_upwards, load_config, load_dotenv
 from relic.models import DEFAULT_MIN_MUTATION_SCORE
 
 
@@ -265,3 +265,26 @@ def test_dotenv_is_found_from_a_file_deep_in_the_repository(
     nested.mkdir(parents=True)
 
     assert load_dotenv(root=nested) == {"DEEP_KEY": "from-the-root"}
+
+
+def test_the_upward_search_does_not_leave_a_directory_that_is_not_in_a_repository(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without a repository to bound it, the search walks to the filesystem root.
+
+    A `relic refactor` on a loose file in a scratch directory would then load
+    somebody's `$HOME/.env`, which is a surprising way to acquire a provider
+    key and spend money.
+    """
+    monkeypatch.delenv("SOMEBODY_ELSES_KEY", raising=False)
+    (tmp_path / ".env").write_text("SOMEBODY_ELSES_KEY=not-yours\n", encoding="utf-8")
+    (tmp_path / "relic.toml").write_text("[guards]\nmin_mutation_score = 0.99\n", encoding="utf-8")
+    loose = tmp_path / "a" / "b" / "c"
+    loose.mkdir(parents=True)
+
+    assert find_upwards(loose, ".env") is None
+    assert load_dotenv(root=loose) == {}
+    assert load_config(root=loose).guards.min_mutation_score == DEFAULT_MIN_MUTATION_SCORE
+
+    (tmp_path / ".git").mkdir()
+    assert find_upwards(loose, ".env") == tmp_path / ".env", "control: a repository bounds it"

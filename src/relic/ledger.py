@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -23,6 +23,12 @@ from relic.models import FileResult, Outcome, Usage
 
 LEDGER_DIR = Path(".relic/runs")
 LEDGER_VERSION = 1
+
+# How many times one file may be attempted across a run and its resumes.
+# One retry, because a file that fails the same way twice is not transient,
+# and a file retried forever holds the last budget slot forever and starves
+# everything ranked behind it.
+MAX_FILE_ATTEMPTS = 2
 
 
 def new_run_id(now: datetime | None = None) -> str:
@@ -52,12 +58,21 @@ class RunLedger:
     def completed_paths(self) -> set[str]:
         """Files this run reached a verdict on that is worth keeping.
 
-        An error is not one of those. A commit hook that rejected the write,
-        a full disk, a dropped connection: the file was never decided, and a
-        resume that skips it makes the failure permanent and then reports full
-        success. So errors stay in the ledger as a record and out of this set.
+        An error is not one of those, the first time. A commit hook that
+        rejected the write, a full disk, a dropped connection: the file was
+        never decided, and a resume that skips it makes the failure permanent
+        and then reports full success.
+
+        The second time it is. An error costs a queue slot and a budget slot
+        whether or not it produced anything, so a file that keeps failing would
+        otherwise re-take the last slot on every resume and nothing ranked
+        behind it would ever be reached.
         """
-        return {result.path for result in self.results if result.outcome is not Outcome.ERROR}
+        return {
+            result.path
+            for result in self.results
+            if result.outcome is not Outcome.ERROR or result.attempts >= MAX_FILE_ATTEMPTS
+        }
 
     @property
     def total_usage(self) -> Usage:
@@ -81,8 +96,12 @@ class RunLedger:
         """Store a verdict and persist immediately.
 
         A retried file replaces its earlier entry, so the ledger stays one
-        verdict per file. Both attempts are in the JSON log either way.
+        verdict per file, carrying the attempt count forward. Every attempt is
+        in the JSON log either way.
         """
+        previous = next((r for r in self.results if r.path == result.path), None)
+        if previous is not None:
+            result = replace(result, attempts=previous.attempts + 1)
         self.results = [r for r in self.results if r.path != result.path]
         self.results.append(result)
         self.save()

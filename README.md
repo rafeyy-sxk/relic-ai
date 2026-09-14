@@ -188,27 +188,27 @@ reproducible from a clean clone with no key:
 
 ```
 $ make demo-watch
-  readings.py: applied (complexity 17 -> 12, branch relic/readings-20260914-173843)
+  readings.py: applied (complexity 17 -> 12, branch relic/readings-20260914-181538)
   textutil.py: skipped, no complexity gain - complexity did not drop (13 -> 13); nothing worth a branch
-  billing.py: applied (complexity 11 -> 9, branch relic/billing-20260914-173846)
+  billing.py: applied (complexity 11 -> 9, branch relic/billing-20260914-181541)
 
-run 20260914-173841-fbb2c9  provider mock (deterministic-rewrites)
+run 20260914-181536-245a3c  provider mock (deterministic-rewrites)
 considered 3 files, acted on 3
 
     2  applied
     1  skipped, no complexity gain
 
   branches:
-    relic/readings-20260914-173843
-    relic/billing-20260914-173846
+    relic/readings-20260914-181538
+    relic/billing-20260914-181541
 
   tokens: 0 (offline provider)
-  ledger: /private/tmp/relic-demo-repo/.relic/runs/20260914-173841-fbb2c9.json
+  ledger: /private/tmp/relic-demo-repo/.relic/runs/20260914-181536-245a3c.json
 
 $ git branch --list
 * main
-  relic/billing-20260914-173846
-  relic/readings-20260914-173843
+  relic/billing-20260914-181541
+  relic/readings-20260914-181538
 $ git status --short
 ?? .relic/
 ```
@@ -257,10 +257,11 @@ copied out of the file the run above wrote, unedited:
     "timed_out": 0
   },
   "verification_passed": true,
-  "branch": "relic/readings-20260914-173843",
+  "branch": "relic/readings-20260914-181538",
   "usage": { "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0 },
-  "wall_time_s": 2.178,
-  "evidence": {}
+  "wall_time_s": 2.189,
+  "evidence": {},
+  "attempts": 1
 }
 ```
 
@@ -268,7 +269,8 @@ The surviving mutant is named, not hidden. Eleven of twelve planted defects
 were caught; the twelfth changed a constant in a branch the generated tests did
 not reach. `timed_out` is how many mutants hung rather than being judged, and
 those are left out of the score entirely — a mutant the suite never evaluated is
-not a mutant it killed.
+not a mutant it killed. `attempts` is how many times this run has taken the file
+through the pipeline: only an error is ever retried, and only once.
 
 ---
 

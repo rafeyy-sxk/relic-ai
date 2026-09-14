@@ -168,7 +168,9 @@ def load_records(results_dir: Path) -> list[EvalRecord]:
     unreadable one degrades to a missing row; it must not take out `relic
     eval`, `relic scorecard` and `relic scorecard --why` together. `ValueError`
     is the one that used to escape: `Outcome("...")` raises it for an outcome
-    name a later version introduced.
+    name a later version introduced. `AttributeError` is the other: a
+    `"results"` that is a string iterates into characters, and a character has
+    no `.get`.
     """
     if not results_dir.is_dir():
         return []
@@ -176,7 +178,7 @@ def load_records(results_dir: Path) -> list[EvalRecord]:
     for path in sorted(results_dir.glob("*.json")):
         try:
             records.append(load_record(path))
-        except (OSError, ValueError, KeyError, TypeError) as error:
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
             logger.warning(
                 "skipping unreadable record",
                 extra={"path": str(path), "error": f"{type(error).__name__}: {error}"},

@@ -231,7 +231,7 @@ def apply_thresholds(
         config.providers[row.provider] = ProviderConfig(
             name=row.provider,
             enabled=_ENABLED_AFTER.get(decision.action, existing.enabled),
-            model=row.model,
+            model=_model_after(decision.action, existing.model, row.model),
             base_url=existing.base_url,
             decisions=(*existing.decisions, decision.to_dict()),
         )
@@ -279,6 +279,21 @@ def _disabled_by_relic(entry: ProviderConfig) -> bool:
         if action in (ACTION_DISABLED, ACTION_REENABLED):
             return bool(action == ACTION_DISABLED)
     return False
+
+
+def _model_after(action: str, configured: str, judged: str) -> str:
+    """Which model the provider is configured with after a decision.
+
+    A disable is a decision about the *provider*, not about which model to use,
+    so it leaves a deliberate pin alone: writing the judged model there would
+    silently hand the operator a model they never chose the moment they set
+    `enabled = true` again, with nothing in the reason saying so. A re-enable
+    and an adoption are both decisions about the model, and their reasons name
+    it.
+    """
+    if action == ACTION_DISABLED:
+        return configured or judged
+    return judged
 
 
 def _beaten_model(

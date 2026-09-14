@@ -340,3 +340,23 @@ def test_a_model_override_is_scoped_to_the_run_that_asked_for_it() -> None:
     assert for_this_run.model == "a-one-off"
     assert config.provider("groq").model == "the-pinned-one", "the file keeps its own answer"
     assert _entry(config, "groq", "").model == "the-pinned-one"
+
+
+def test_a_first_run_with_no_config_at_all_uses_the_offline_provider(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A `[providers]` table is a set of decisions. An absent one is not a no.
+
+    Resolving the default from the config is what makes retirement real, and it
+    broke the zero-config first run on the way: an empty provider list is not
+    "every provider is retired", it is "nobody has said anything yet".
+    """
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "sample.py").write_text(REFACTORABLE, encoding="utf-8")
+    assert not (tmp_path / "relic.toml").exists()
+
+    result = runner.invoke(app, ["refactor", "sample.py", "--dry-run"])
+
+    assert result.exit_code == 0, result.output
+    assert "using provider mock" in result.stdout
+    assert "the built-in defaults" in result.stdout, "it must not name a file that is absent"
