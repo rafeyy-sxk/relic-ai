@@ -1,0 +1,247 @@
+"""The command line.
+
+Deliberately thin. Every command resolves configuration, builds a provider,
+calls one function from the module that owns the work, and prints the result.
+Nothing here decides anything.
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+from typing import Annotated
+
+import typer
+
+from relic import __version__
+from relic.config import Config, load_config, load_dotenv
+from relic.evaluator import EvalError, load_records, run_eval, save_record
+from relic.gitops import is_repo, repo_root
+from relic.logging_setup import setup_logging
+from relic.models import Outcome
+from relic.pipeline import PipelineOptions, refactor_file
+from relic.providers import ProviderError, build_from_config, registered_names
+from relic.providers.base import Provider
+from relic.reporting import (
+    render_candidates,
+    render_file_result,
+    render_outcome_breakdown,
+    render_run,
+    render_scorecard,
+)
+from relic.scanner import scan
+from relic.scorecard import apply_thresholds, explain, load_scores
+from relic.watcher import WatchError, WatchOptions, watch
+
+app = typer.Typer(
+    name="relic",
+    help="Refactor legacy Python behind a mutation-tested safety net.",
+    add_completion=False,
+    no_args_is_help=True,
+)
+
+DEFAULT_PROVIDER = "mock"
+
+PathArg = Annotated[Path, typer.Argument(help="Path to work on.")]
+ProviderOpt = Annotated[str, typer.Option("--provider", "-p", help="Provider name.")]
+ModelOpt = Annotated[str, typer.Option("--model", "-m", help="Override the model id.")]
+LogLevelOpt = Annotated[str, typer.Option("--log-level", help="DEBUG, INFO, WARNING, ERROR.")]
+
+
+def _bootstrap(
+    root: Path, provider_name: str, model: str, log_level: str, *, quiet: bool = True
+) -> tuple[Config, Provider]:
+    """Load .env and relic.toml, then build the requested provider.
+
+    Raises:
+        ProviderError: the provider name is not registered.
+    """
+    load_dotenv(root=root)
+    config = load_config(root=root)
+    setup_logging(log_level, quiet=quiet)
+    if model:
+        entry = config.provider(provider_name)
+        config.providers[provider_name] = replace(entry, model=model)
+    return config, build_from_config(provider_name, config)
+
+
+def _fail(message: str) -> None:
+    typer.secho(message, err=True, fg=typer.colors.RED)
+    raise typer.Exit(code=1)
+
+
+@app.command()
+def version() -> None:
+    """Print the version."""
+    typer.echo(f"relic {__version__}")
+
+
+@app.command()
+def providers() -> None:
+    """List every registered provider, its model, and whether it can run now."""
+    load_dotenv()
+    config = load_config()
+    rows = []
+    for name in registered_names():
+        entry = config.provider(name)
+        try:
+            instance = build_from_config(name, config)
+            ready = "ready" if instance.available() else "no key"
+            model = instance.model
+        except ProviderError as error:  # pragma: no cover - registry is complete
+            ready, model = f"error: {error}", ""
+        state = "enabled" if entry.enabled else "disabled"
+        rows.append(f"  {name:<12} {state:<9} {ready:<8} {model}")
+    typer.echo("\n".join(["provider     state     status    model", *rows]))
+
+
+@app.command(name="scan")
+def scan_command(
+    path: PathArg = Path(),
+    limit: Annotated[int, typer.Option("--limit", "-n", help="Show this many.")] = 20,
+    log_level: LogLevelOpt = "INFO",
+) -> None:
+    """Rank the files an agent would work on, and why."""
+    setup_logging(log_level, quiet=True)
+    config = load_config(root=path)
+    candidates = scan(path.resolve(), config.scanner, limit=limit)
+    typer.echo(render_candidates(candidates))
+
+
+@app.command(name="refactor")
+def refactor_command(
+    path: PathArg,
+    provider: ProviderOpt = DEFAULT_PROVIDER,
+    model: ModelOpt = "",
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Decide, write nothing.")] = False,
+    log_level: LogLevelOpt = "INFO",
+) -> None:
+    """Take one file through all four gates."""
+    if not path.is_file():
+        _fail(f"{path} is not a file.")
+    root = path.resolve().parent
+    try:
+        config, instance = _bootstrap(root, provider, model, log_level)
+    except ProviderError as error:
+        _fail(str(error))
+        return
+
+    repo = repo_root(root) if is_repo(root) else None
+    result = refactor_file(
+        path.resolve(),
+        instance,
+        config,
+        repo=repo,
+        options=PipelineOptions(dry_run=dry_run),
+    )
+    typer.echo(render_file_result(result))
+    if result.mutation is not None:
+        typer.echo(f"  safety net: {result.mutation.summary}")
+    if result.outcome is Outcome.ERROR:
+        raise typer.Exit(code=1)
+
+
+@app.command(name="watch")
+def watch_command(
+    path: PathArg = Path(),
+    provider: ProviderOpt = DEFAULT_PROVIDER,
+    model: ModelOpt = "",
+    max_files: Annotated[int, typer.Option("--max-files", help="Cap this run.")] = 0,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Decide, write nothing.")] = False,
+    resume: Annotated[str, typer.Option("--resume", help="Continue a run id.")] = "",
+    log_level: LogLevelOpt = "INFO",
+) -> None:
+    """Work through a repository unattended, one branch per file."""
+    root = path.resolve()
+    try:
+        config, instance = _bootstrap(root, provider, model, log_level)
+    except ProviderError as error:
+        _fail(str(error))
+        return
+
+    setup_logging(log_level, run_id=resume or None, log_dir=root / ".relic/logs")
+    try:
+        ledger = watch(
+            root,
+            instance,
+            config,
+            WatchOptions(
+                max_files=max_files or None,
+                dry_run=dry_run,
+                resume=resume or None,
+            ),
+            on_result=lambda result: typer.echo(render_file_result(result)),
+        )
+    except WatchError as error:
+        _fail(str(error))
+        return
+    typer.echo("")
+    typer.echo(render_run(ledger))
+
+
+@app.command(name="eval")
+def eval_command(
+    provider: Annotated[str, typer.Option("--provider", "-p", help="One provider.")] = "",
+    model: ModelOpt = "",
+    limit: Annotated[int, typer.Option("--limit", "-n", help="Corpus files to use.")] = 0,
+    log_level: LogLevelOpt = "INFO",
+) -> None:
+    """Score providers over the corpus and store the results."""
+    load_dotenv()
+    config = load_config()
+    setup_logging(log_level, quiet=False)
+    names = [provider] if provider else config.enabled_providers()
+    if not names:
+        _fail("No providers are enabled. Add one under [providers] in relic.toml.")
+
+    results_dir = Path(config.eval.results_dir)
+    for name in names:
+        try:
+            if model:
+                config.providers[name] = replace(config.provider(name), model=model)
+            instance = build_from_config(name, config)
+            if not instance.available():
+                typer.echo(f"{name}: skipped, not configured")
+                continue
+            record = run_eval(instance, config, limit=limit or None)
+        except (ProviderError, EvalError) as error:
+            typer.secho(f"{name}: {error}", err=True, fg=typer.colors.YELLOW)
+            continue
+        path = save_record(record, results_dir)
+        typer.echo(f"{name}: {len(record.results)} files scored -> {path}")
+
+    scores = load_scores(results_dir)
+    decisions = apply_thresholds(config, scores)
+    typer.echo("")
+    typer.echo(render_scorecard(scores))
+    for decision in decisions:
+        typer.secho(
+            f"\n{decision.provider} disabled in {config.path.name}: {decision.reason}",
+            fg=typer.colors.YELLOW,
+        )
+        typer.echo(f"Run `relic scorecard --why {decision.provider}` for the record.")
+
+
+@app.command(name="scorecard")
+def scorecard_command(
+    why: Annotated[str, typer.Option("--why", help="Explain one provider's state.")] = "",
+    breakdown: Annotated[bool, typer.Option("--breakdown", help="Per-outcome counts.")] = False,
+) -> None:
+    """Print the stored provider results."""
+    config = load_config()
+    if why:
+        typer.echo(explain(config, why))
+        return
+
+    results_dir = Path(config.eval.results_dir)
+    scores = load_scores(results_dir)
+    typer.echo(render_scorecard(scores))
+    if breakdown and scores:
+        typer.echo("")
+        typer.echo(render_outcome_breakdown(scores))
+    if not load_records(results_dir):
+        raise typer.Exit(code=1)
+
+
+if __name__ == "__main__":  # pragma: no cover
+    app()

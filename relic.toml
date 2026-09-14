@@ -1,0 +1,57 @@
+# Relic configuration. Committed; secrets live in .env, never here.
+
+[run]
+max_files = 5
+branch_prefix = "relic"
+test_timeout_seconds = 120
+
+[scanner]
+max_file_lines = 400
+min_complexity = 5
+exclude = [
+  ".git",
+  ".venv",
+  "venv",
+  "node_modules",
+  "build",
+  "dist",
+  "__pycache__",
+  "migrations",
+  "tests",
+  "evals/corpus",
+]
+
+[guards]
+# A generated suite that kills fewer than this share of planted defects is
+# treated as decorative and the file is left alone.
+min_mutation_score = 0.7
+max_mutants = 12
+require_complexity_drop = true
+
+[eval]
+corpus_dir = "evals/corpus"
+results_dir = "evals/results"
+# A provider below min_success_rate over at least min_samples corpus files is
+# switched off here automatically, with the evidence appended under its table.
+min_success_rate = 0.6
+min_samples = 4
+
+# Adding a model is one file in src/relic/providers/ and one table here.
+[providers.groq]
+enabled = true
+model = "openai/gpt-oss-120b"
+
+[providers.mock]
+enabled = true
+
+[providers.anthropic]
+enabled = false
+
+[providers.openai]
+enabled = false
+
+[providers.ollama]
+enabled = false
+
+[providers."mock-naive"]
+enabled = false
