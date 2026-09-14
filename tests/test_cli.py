@@ -78,7 +78,71 @@ def test_providers_lists_every_registered_adapter(workspace: Path) -> None:
     for name in ("groq", "anthropic", "openai", "ollama", "mock"):
         assert name in result.stdout
     assert "no key" in result.stdout, "hosted providers report they are unconfigured"
-    assert "ready" in result.stdout, "offline providers report they can run"
+    assert "a run with no --provider uses: mock" in result.stdout
+
+
+def test_the_providers_table_lines_up_under_its_own_header(workspace: Path) -> None:
+    """It was a hand-written header literal over indented rows, and it shipped."""
+    lines = runner.invoke(app, ["providers"]).stdout.splitlines()
+    header, separator = lines[0], lines[1]
+
+    assert set(separator) <= {"-", " "}
+    assert len(separator) == len(header.rstrip())
+    for row in lines[2:]:
+        if not row.strip():
+            break
+        assert row.split()[0] == row.split()[0].strip(), "rows are not indented past the header"
+        assert len(row.rstrip()) <= len(separator)
+
+
+def test_a_disabled_provider_is_not_what_a_plain_run_picks(workspace: Path) -> None:
+    """The headline feature. Retirement has to change what a real run does.
+
+    `relic.toml` here enables `mock` and nothing else, so a no-flag run uses
+    it. Switch it off and the same command refuses rather than quietly using
+    the provider the scorecard just retired.
+    """
+    assert "using provider mock" in runner.invoke(app, ["refactor", "legacy.py"]).stdout
+
+    config = workspace / "relic.toml"
+    config.write_text(
+        config.read_text().replace(
+            "[providers.mock]\nenabled = true", "[providers.mock]\nenabled = false"
+        ),
+        encoding="utf-8",
+    )
+
+    retired = runner.invoke(app, ["refactor", "legacy.py"])
+    assert retired.exit_code == 1
+    assert "No enabled provider is configured" in retired.output
+
+    named = runner.invoke(app, ["refactor", "legacy.py", "--provider", "mock", "--dry-run"])
+    assert named.exit_code == 0, "disabled means not picked by default, not unavailable"
+    assert "using provider" not in named.stdout
+
+
+def test_scan_prints_the_reasons_when_asked(workspace: Path) -> None:
+    """Two documents said the command prints them. Nothing printed them."""
+    plain = runner.invoke(app, ["scan", "."])
+    explained = runner.invoke(app, ["scan", ".", "--why"])
+
+    assert explained.exit_code == 0
+    assert "no tests found" in explained.stdout
+    assert "worst block" in explained.stdout
+    assert "no tests found" not in plain.stdout
+
+
+def test_scan_at_debug_level_says_what_it_rejected(workspace: Path) -> None:
+    """Rejection reasons went to a logger with no handler, at any level."""
+    (workspace / "constants.py").write_text("x = 1\n", encoding="utf-8")
+
+    result = runner.invoke(app, ["scan", ".", "--log-level", "DEBUG"])
+    everything = result.output + (result.stderr or "")
+
+    assert result.exit_code == 0
+    assert "skipped candidate" in everything
+    assert "defines no functions or classes" in everything
+    assert "constants.py" in everything
 
 
 def test_scan_ranks_the_files(workspace: Path) -> None:

@@ -350,3 +350,138 @@ def test_the_decision_history_reads_in_order(tmp_path: Path) -> None:
     assert "groq is currently enabled" in text
     assert text.index("disabled  success_rate") < text.index("re-enabled  success_rate")
     assert "set enabled = false" in text
+
+
+def record_with_model(provider: str, model: str, outcomes: list[Outcome]) -> EvalRecord:
+    return EvalRecord(
+        provider=provider,
+        model=model,
+        run_at=WHEN.isoformat(),
+        corpus="evals/corpus",
+        corpus_files=len(outcomes),
+        wall_time_s=4.0,
+        results=[result(outcome) for outcome in outcomes],
+    )
+
+
+def test_a_short_smoke_run_cannot_rescue_a_provider_the_full_corpus_retired(
+    tmp_path: Path,
+) -> None:
+    """The min_samples floor used to be applied to the winner, after the pick.
+
+    So an unrelated two-file run at 100% won on rate, failed the floor, and
+    took the ten-file run that failed the bar down with it. No decision, no
+    message, and `--why` reporting nothing recorded.
+    """
+    config = Config(
+        path=tmp_path / "relic.toml",
+        eval=EvalConfig(min_success_rate=0.6, min_samples=4),
+        providers={"groq": ProviderConfig(name="groq", model="big")},
+    )
+    full_corpus = score(
+        record_with_model("groq", "big", [Outcome.REFACTORED, *[Outcome.ERROR] * 9])
+    )
+    smoke = score(record_with_model("groq", "smoke", [Outcome.REFACTORED] * 2))
+
+    decisions = apply_thresholds(config, [smoke, full_corpus], now=WHEN)
+
+    assert [d.action for d in decisions] == ["disabled"]
+    assert config.providers["groq"].enabled is False
+    assert "big" in config.providers["groq"].decisions[0]["reason"]
+
+
+def test_a_short_run_still_cannot_retire_anything_on_its_own(tmp_path: Path) -> None:
+    """The guarantee in the other direction, which always held. Control."""
+    config = Config(
+        path=tmp_path / "relic.toml",
+        eval=EvalConfig(min_success_rate=0.6, min_samples=4),
+        providers={"groq": ProviderConfig(name="groq")},
+    )
+
+    decisions = apply_thresholds(
+        config, [score(record_with_model("groq", "m", [Outcome.ERROR] * 2))], now=WHEN
+    )
+
+    assert decisions == []
+    assert config.providers["groq"].enabled is True
+
+
+def test_the_best_measured_model_becomes_the_one_later_runs_use(tmp_path: Path) -> None:
+    """Measuring that one model is better and then never using it is a report.
+
+    This is the shipped state the harness produced: `groq` survived retirement
+    on qwen's 75% while `relic.toml` pinned the 50% model, so every real run
+    went through the worse one and the eval's own answer changed nothing.
+    """
+    config = Config(
+        path=tmp_path / "relic.toml",
+        eval=EvalConfig(min_success_rate=0.6, min_samples=4),
+        providers={"groq": ProviderConfig(name="groq", model="weaker")},
+    )
+    weaker = score(
+        record_with_model("groq", "weaker", [Outcome.REFACTORED] * 4 + [Outcome.ERROR] * 4)
+    )
+    stronger = score(
+        record_with_model("groq", "stronger", [Outcome.REFACTORED] * 6 + [Outcome.ERROR] * 2)
+    )
+
+    decisions = apply_thresholds(config, [stronger, weaker], now=WHEN)
+
+    assert [d.action for d in decisions] == ["model-adopted"]
+    assert config.providers["groq"].model == "stronger"
+    assert config.providers["groq"].enabled is True
+    reason = config.providers["groq"].decisions[0]["reason"]
+    assert "stronger" in reason and "weaker" in reason
+    assert "75%" in reason and "50%" in reason
+
+
+def test_a_pinned_model_nothing_has_measured_is_left_alone(tmp_path: Path) -> None:
+    """An unmeasured pin is not evidence of anything, so it is not overruled."""
+    config = Config(
+        path=tmp_path / "relic.toml",
+        eval=EvalConfig(min_success_rate=0.6, min_samples=4),
+        providers={"groq": ProviderConfig(name="groq", model="never-evaluated")},
+    )
+    measured = score(
+        record_with_model("groq", "measured", [Outcome.REFACTORED] * 6 + [Outcome.ERROR] * 2)
+    )
+
+    assert apply_thresholds(config, [measured], now=WHEN) == []
+    assert config.providers["groq"].model == "never-evaluated"
+
+
+def test_nothing_happens_when_the_configured_model_is_already_the_best(
+    tmp_path: Path,
+) -> None:
+    config = Config(
+        path=tmp_path / "relic.toml",
+        eval=EvalConfig(min_success_rate=0.6, min_samples=4),
+        providers={"groq": ProviderConfig(name="groq", model="best")},
+    )
+    rows = [
+        score(record_with_model("groq", "best", [Outcome.REFACTORED] * 6 + [Outcome.ERROR] * 2)),
+        score(record_with_model("groq", "worse", [Outcome.REFACTORED] * 5 + [Outcome.ERROR] * 3)),
+    ]
+
+    assert apply_thresholds(config, rows, now=WHEN) == []
+    assert config.providers["groq"].model == "best"
+
+
+def test_a_re_enable_adopts_the_model_that_cleared_the_bar(tmp_path: Path) -> None:
+    config = Config(
+        path=tmp_path / "relic.toml",
+        eval=EvalConfig(min_success_rate=0.6, min_samples=4),
+        providers={"groq": ProviderConfig(name="groq", model="old")},
+    )
+    apply_thresholds(
+        config, [score(record_with_model("groq", "old", [Outcome.ERROR] * 4))], now=WHEN
+    )
+    assert config.providers["groq"].enabled is False
+
+    apply_thresholds(
+        config, [score(record_with_model("groq", "new", [Outcome.REFACTORED] * 4))], now=WHEN
+    )
+
+    recovered = config.providers["groq"]
+    assert recovered.enabled is True
+    assert recovered.model == "new", "the model that earned the reversal is the one it gets"

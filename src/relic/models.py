@@ -48,6 +48,8 @@ class Candidate:
     has_tests: bool
     score: float
     reasons: tuple[str, ...] = ()
+    # The worst single block carries 1.5x of the score and was visible nowhere.
+    max_block_complexity: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)

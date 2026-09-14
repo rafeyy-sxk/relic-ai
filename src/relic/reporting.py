@@ -7,9 +7,22 @@ tests without parsing a table.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from relic.ledger import RunLedger
 from relic.models import Candidate, FileResult, Outcome
 from relic.scorecard import ProviderScore
+
+
+@dataclass(frozen=True)
+class ProviderRow:
+    """One line of `relic providers`."""
+
+    name: str
+    state: str
+    configured: str
+    model: str
+
 
 OUTCOME_LABELS = {
     Outcome.REFACTORED: "applied",
@@ -37,8 +50,13 @@ def _table(headers: list[str], rows: list[list[str]]) -> str:
     return "\n".join([render(headers), separator, *(render(row) for row in rows)])
 
 
-def render_candidates(candidates: list[Candidate]) -> str:
-    """The scanner's ranking, with the reasons behind each score."""
+def render_candidates(candidates: list[Candidate], *, reasons: bool = False) -> str:
+    """The scanner's ranking, and on request the reasons behind each score.
+
+    The reasons were built for every candidate and printed by nothing, while
+    two documents said the command prints them. `relic scan --why` is where
+    they come out; the plain table stays the plain table.
+    """
     if not candidates:
         return "No candidates. Every file was below the complexity floor or excluded."
     rows = [
@@ -46,12 +64,41 @@ def render_candidates(candidates: list[Candidate]) -> str:
             candidate.path.name,
             f"{candidate.score:.1f}",
             str(candidate.complexity),
+            str(candidate.max_block_complexity),
             str(candidate.lines),
             "yes" if candidate.has_tests else "no",
         ]
         for candidate in candidates
     ]
-    return _table(["file", "score", "complexity", "lines", "tested"], rows)
+    table = _table(["file", "score", "complexity", "worst block", "lines", "tested"], rows)
+    if not reasons:
+        return table
+    lines = [table, ""]
+    for candidate in candidates:
+        lines.append(f"{candidate.path.name}")
+        lines.extend(f"    {reason}" for reason in candidate.reasons)
+    return "\n".join(lines)
+
+
+def render_providers(rows: list[ProviderRow], default_name: str) -> str:
+    """Every registered provider, and which one a run with no flag would use."""
+    table = _table(
+        ["provider", "state", "configured", "model"],
+        [[row.name, row.state, row.configured, row.model] for row in rows],
+    )
+    picked = default_name or "none: enable one under [providers] in relic.toml"
+    return "\n".join(
+        [
+            table,
+            "",
+            "state       whether a run with no --provider picks it",
+            "configured  whether Relic has what it needs to build the call. It does",
+            "            not contact the provider, so a local server that is not",
+            "            running still reads yes",
+            "",
+            f"a run with no --provider uses: {picked}",
+        ]
+    )
 
 
 def render_file_result(result: FileResult) -> str:

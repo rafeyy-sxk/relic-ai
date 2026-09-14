@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from relic.config import Config, ProviderConfig, load_config, load_dotenv
+from relic.models import DEFAULT_MIN_MUTATION_SCORE
 
 
 def test_an_absent_config_is_all_defaults(tmp_path: Path) -> None:
@@ -184,3 +185,83 @@ def test_the_environment_wins_over_the_file(
 
 def test_an_absent_dotenv_is_not_an_error(tmp_path: Path) -> None:
     assert load_dotenv(root=tmp_path) == {}
+
+
+def test_a_read_modify_write_cycle_keeps_what_this_version_does_not_model(
+    tmp_path: Path,
+) -> None:
+    """The scorecard edits this file unattended. It must not quietly drop keys.
+
+    `to_dict` enumerated the tables and provider keys it knew about, so a
+    `[notifications]` table, a `run.concurrency` and a per-provider
+    `api_key_env` were deleted on any eval that produced a decision — while the
+    header warned only about comments and the README listed "nothing is
+    deleted" as a guarantee.
+    """
+    path = tmp_path / "relic.toml"
+    path.write_text(
+        "[run]\n"
+        "max_files = 5\n"
+        "concurrency = 4\n"
+        "\n"
+        "[notifications]\n"
+        'slack_webhook_env = "TEAM_HOOK"\n'
+        "\n"
+        "[providers.groq]\n"
+        "enabled = true\n"
+        'api_key_env = "MY_TEAM_GROQ_KEY"\n'
+        "temperature = 0.0\n",
+        encoding="utf-8",
+    )
+    before = tomllib.loads(path.read_text())
+
+    load_config(path).save()
+    after = tomllib.loads(path.read_text())
+
+    assert after["run"]["concurrency"] == 4
+    assert after["notifications"] == {"slack_webhook_env": "TEAM_HOOK"}
+    assert after["providers"]["groq"]["api_key_env"] == "MY_TEAM_GROQ_KEY"
+    assert after["providers"]["groq"]["temperature"] == 0.0
+    for section, keys in before.items():
+        assert section in after
+        if isinstance(keys, dict):
+            assert set(keys) <= set(after[section]), section
+
+
+def test_relic_toml_is_found_from_a_file_deep_in_the_repository(tmp_path: Path) -> None:
+    """The guards are the product, and they were silently replaced by defaults.
+
+    `load_config` looked beside the target only, so `relic refactor
+    src/pkg/thing.py` ran on defaults while the operator's raised
+    `min_mutation_score` sat unread at the repository root.
+    """
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "relic.toml").write_text("[guards]\nmin_mutation_score = 0.99\n", encoding="utf-8")
+    nested = tmp_path / "src" / "pkg"
+    nested.mkdir(parents=True)
+
+    assert load_config(root=nested).guards.min_mutation_score == 0.99
+
+
+def test_the_search_stops_at_the_repository_root(tmp_path: Path) -> None:
+    """It must not wander into a parent project looking for configuration."""
+    (tmp_path / "relic.toml").write_text("[guards]\nmin_mutation_score = 0.99\n", encoding="utf-8")
+    repo = tmp_path / "inner-repo"
+    (repo / ".git").mkdir(parents=True)
+
+    config = load_config(root=repo)
+
+    assert config.guards.min_mutation_score == DEFAULT_MIN_MUTATION_SCORE
+    assert config.path == repo / "relic.toml"
+
+
+def test_dotenv_is_found_from_a_file_deep_in_the_repository(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("DEEP_KEY", raising=False)
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".env").write_text("DEEP_KEY=from-the-root\n", encoding="utf-8")
+    nested = tmp_path / "src" / "pkg"
+    nested.mkdir(parents=True)
+
+    assert load_dotenv(root=nested) == {"DEEP_KEY": "from-the-root"}

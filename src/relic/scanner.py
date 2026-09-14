@@ -90,6 +90,7 @@ def score_candidate(path: Path, root: Path, config: ScannerConfig) -> tuple[Cand
         has_tests=has_tests,
         score=round(score, 2),
         reasons=tuple(reasons),
+        max_block_complexity=metrics.max_block_complexity,
     )
     return candidate, "candidate"
 

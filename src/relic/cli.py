@@ -21,17 +21,31 @@ from relic.ledger import new_run_id
 from relic.logging_setup import setup_logging
 from relic.models import Outcome
 from relic.pipeline import PipelineOptions, refactor_file
-from relic.providers import ProviderError, build_from_config, registered_names
+from relic.providers import (
+    ProviderError,
+    build_from_config,
+    registered_names,
+    usable_providers,
+)
 from relic.providers.base import Provider
 from relic.reporting import (
+    ProviderRow,
     render_candidates,
     render_file_result,
     render_outcome_breakdown,
+    render_providers,
     render_run,
     render_scorecard,
 )
 from relic.scanner import scan
-from relic.scorecard import apply_thresholds, explain, load_scores
+from relic.scorecard import (
+    ACTION_DISABLED,
+    ACTION_MODEL_ADOPTED,
+    ACTION_REENABLED,
+    apply_thresholds,
+    explain,
+    load_scores,
+)
 from relic.watcher import WatchError, WatchOptions, watch
 
 app = typer.Typer(
@@ -41,7 +55,17 @@ app = typer.Typer(
     no_args_is_help=True,
 )
 
-DEFAULT_PROVIDER = "mock"
+# Empty means "whatever relic.toml says", which is what makes the scorecard's
+# decisions reach a real run. A name given on the command line always wins, so
+# a retired provider is still runnable on purpose — that is the whole content
+# of "disabled means not picked by default, not unavailable".
+DEFAULT_PROVIDER = ""
+
+ACTION_SENTENCE = {
+    ACTION_DISABLED: "disabled in",
+    ACTION_REENABLED: "re-enabled in",
+    ACTION_MODEL_ADOPTED: "switched to its best measured model in",
+}
 
 PathArg = Annotated[Path, typer.Argument(help="Path to work on.")]
 ProviderOpt = Annotated[str, typer.Option("--provider", "-p", help="Provider name.")]
@@ -49,21 +73,37 @@ ModelOpt = Annotated[str, typer.Option("--model", "-m", help="Override the model
 LogLevelOpt = Annotated[str, typer.Option("--log-level", help="DEBUG, INFO, WARNING, ERROR.")]
 
 
-def _bootstrap(
-    root: Path, provider_name: str, model: str, log_level: str, *, quiet: bool = True
-) -> tuple[Config, Provider]:
-    """Load .env and relic.toml, then build the requested provider.
+def default_provider(config: Config) -> str:
+    """The provider a run with no `--provider` uses: the first enabled one.
 
     Raises:
-        ProviderError: the provider name is not registered.
+        ProviderError: nothing is both enabled and configured.
+    """
+    usable = usable_providers(config)
+    if not usable:
+        raise ProviderError(
+            "No enabled provider is configured. Enable one under [providers] in "
+            "relic.toml and set its key, or run with --provider mock to stay offline."
+        )
+    return usable[0]
+
+
+def _bootstrap(
+    root: Path, provider_name: str, model: str, log_level: str, *, quiet: bool = True
+) -> tuple[Config, Provider, str]:
+    """Load .env and relic.toml, then build the provider a run should use.
+
+    Raises:
+        ProviderError: the name is not registered, or nothing is enabled.
     """
     load_dotenv(root=root)
     config = load_config(root=root)
     setup_logging(log_level, quiet=quiet)
+    name = provider_name or default_provider(config)
     if model:
-        entry = config.provider(provider_name)
-        config.providers[provider_name] = replace(entry, model=model)
-    return config, build_from_config(provider_name, config)
+        entry = config.provider(name)
+        config.providers[name] = replace(entry, model=model)
+    return config, build_from_config(name, config), name
 
 
 def _fail(message: str) -> None:
@@ -79,7 +119,7 @@ def version() -> None:
 
 @app.command()
 def providers() -> None:
-    """List every registered provider, its model, and whether it can run now."""
+    """List every registered provider, and which one a plain run would use."""
     load_dotenv()
     config = load_config()
     rows = []
@@ -87,26 +127,42 @@ def providers() -> None:
         entry = config.provider(name)
         try:
             instance = build_from_config(name, config)
-            ready = "ready" if instance.available() else "no key"
+            configured = "yes" if instance.available() else "no key"
             model = instance.model
         except ProviderError as error:  # pragma: no cover - registry is complete
-            ready, model = f"error: {error}", ""
-        state = "enabled" if entry.enabled else "disabled"
-        rows.append(f"  {name:<12} {state:<9} {ready:<8} {model}")
-    typer.echo("\n".join(["provider     state     status    model", *rows]))
+            configured, model = f"error: {error}", ""
+        rows.append(
+            ProviderRow(
+                name=name,
+                state="enabled" if entry.enabled else "disabled",
+                configured=configured,
+                model=model,
+            )
+        )
+    try:
+        picked = default_provider(config)
+    except ProviderError:
+        picked = ""
+    typer.echo(render_providers(rows, picked))
 
 
 @app.command(name="scan")
 def scan_command(
     path: PathArg = Path(),
     limit: Annotated[int, typer.Option("--limit", "-n", help="Show this many.")] = 20,
+    why: Annotated[bool, typer.Option("--why", help="Print each score's reasons.")] = False,
     log_level: LogLevelOpt = "INFO",
 ) -> None:
-    """Rank the files an agent would work on, and why."""
-    setup_logging(log_level, quiet=True)
+    """Rank the files an agent would work on, and why.
+
+    `--log-level DEBUG` adds the files that were rejected and what rejected
+    them. Those went to a logger with no handler attached, so nothing printed
+    them at any level.
+    """
+    setup_logging(log_level, console_level=log_level)
     config = load_config(root=path)
     candidates = scan(path.resolve(), config.scanner, limit=limit)
-    typer.echo(render_candidates(candidates))
+    typer.echo(render_candidates(candidates, reasons=why))
 
 
 @app.command(name="refactor")
@@ -122,10 +178,12 @@ def refactor_command(
         _fail(f"{path} is not a file.")
     root = path.resolve().parent
     try:
-        config, instance = _bootstrap(root, provider, model, log_level)
+        config, instance, name = _bootstrap(root, provider, model, log_level)
     except ProviderError as error:
         _fail(str(error))
         return
+    if not provider:
+        typer.echo(f"using provider {name} ({instance.model}) from {config.path.name}")
 
     repo = repo_root(root) if is_repo(root) else None
     if repo is not None:
@@ -162,10 +220,12 @@ def watch_command(
     """Work through a repository unattended, one branch per file."""
     root = path.resolve()
     try:
-        config, instance = _bootstrap(root, provider, model, log_level)
+        config, instance, name = _bootstrap(root, provider, model, log_level)
     except ProviderError as error:
         _fail(str(error))
         return
+    if not provider:
+        typer.echo(f"using provider {name} ({instance.model}) from {config.path.name}")
 
     # The full trace goes to the JSON log; the console shows the per-file lines
     # below plus anything that actually needs attention. The run id is minted
@@ -250,8 +310,12 @@ def eval_command(
     typer.echo("")
     typer.echo(render_scorecard(scores))
     for decision in decisions:
+        # It used to say "disabled" for every action, including a re-enable,
+        # so the one user-visible surface of that feature reported the opposite
+        # of what it had just written to the file.
+        sentence = ACTION_SENTENCE.get(decision.action, f"{decision.action} in")
         typer.secho(
-            f"\n{decision.provider} disabled in {config.path.name}: {decision.reason}",
+            f"\n{decision.provider} {sentence} {config.path.name}: {decision.reason}",
             fg=typer.colors.YELLOW,
         )
         typer.echo(f"Run `relic scorecard --why {decision.provider}` for the record.")

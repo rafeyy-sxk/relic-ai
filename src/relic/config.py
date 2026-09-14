@@ -1,12 +1,21 @@
 """Configuration: a single `relic.toml`, plus `.env` for secrets.
 
-Two rules shape this module.
+Three rules shape this module.
 
 1. Secrets live in the environment, never in `relic.toml`. `relic.toml` is
    committed; `.env` is not.
 2. `relic.toml` is machine-writable. The scorecard disables a provider by
    editing it and appending a dated decision record, so the file has to survive
-   a read/modify/write cycle without losing anything.
+   a read/modify/write cycle without losing anything. It keeps the whole
+   document it read and writes its own values back over it, because enumerating
+   the keys it knows about silently deleted the ones it did not: a
+   `[notifications]` table, a `run.concurrency`, a per-provider `api_key_env`.
+   Comments are the one thing a TOML writer genuinely cannot keep, and the
+   generated header says so.
+3. Both files are searched for upwards. A guard is only a guard if it applies
+   to the file being worked on, and looking beside the target meant
+   `relic refactor src/pkg/thing.py` silently ran on defaults while the
+   operator's raised `min_mutation_score` sat at the repository root.
 """
 
 from __future__ import annotations
@@ -95,7 +104,7 @@ class ProviderConfig:
 
 @dataclass
 class Config:
-    """The whole configuration, plus the path it was loaded from."""
+    """The whole configuration, plus the path and the document it came from."""
 
     path: Path
     run: RunConfig = field(default_factory=RunConfig)
@@ -103,6 +112,9 @@ class Config:
     guards: GuardConfig = field(default_factory=GuardConfig)
     eval: EvalConfig = field(default_factory=EvalConfig)
     providers: dict[str, ProviderConfig] = field(default_factory=dict)
+    # Everything the file held, exactly as parsed. Kept so a machine write can
+    # put back what this version does not model.
+    raw: dict[str, Any] = field(default_factory=dict)
 
     def provider(self, name: str) -> ProviderConfig:
         """Return a provider entry, defaulting to an enabled empty one."""
@@ -112,6 +124,7 @@ class Config:
         return sorted(name for name, p in self.providers.items() if p.enabled)
 
     def to_dict(self) -> dict[str, Any]:
+        raw_providers = _section(self.raw, "providers")
         providers: dict[str, Any] = {}
         for name, p in sorted(self.providers.items()):
             entry: dict[str, Any] = {"enabled": p.enabled}
@@ -121,8 +134,8 @@ class Config:
                 entry["base_url"] = p.base_url
             if p.decisions:
                 entry["decisions"] = [dict(d) for d in p.decisions]
-            providers[name] = entry
-        return {
+            providers[name] = _keeping_unknowns(entry, raw_providers.get(name))
+        known: dict[str, Any] = {
             "run": {
                 "max_files": self.run.max_files,
                 "branch_prefix": self.run.branch_prefix,
@@ -146,6 +159,9 @@ class Config:
             },
             "providers": providers,
         }
+        for section in ("run", "scanner", "guards", "eval"):
+            known[section] = _keeping_unknowns(known[section], _section(self.raw, section))
+        return _keeping_unknowns(known, self.raw)
 
     def save(self) -> None:
         """Write the config back, creating parent directories as needed.
@@ -164,6 +180,30 @@ def _section(data: dict[str, Any], key: str) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+def _keeping_unknowns(known: dict[str, Any], raw: Any) -> dict[str, Any]:
+    """`known` wins; anything else the file had is carried through unchanged."""
+    if not isinstance(raw, dict):
+        return known
+    return {**known, **{key: value for key, value in raw.items() if key not in known}}
+
+
+def find_upwards(base: Path, filename: str) -> Path | None:
+    """The nearest `filename` at or above `base`, stopping at a repository root.
+
+    Stopping at the `.git` directory is what keeps this from wandering into a
+    parent project, or into the home directory, looking for configuration that
+    was never meant for this repository.
+    """
+    start = base if base.is_dir() else base.parent
+    for directory in (start.resolve(), *start.resolve().parents):
+        candidate = directory / filename
+        if candidate.is_file():
+            return candidate
+        if (directory / ".git").exists():
+            break
+    return None
+
+
 def _as_str_tuple(value: Any, fallback: tuple[str, ...]) -> tuple[str, ...]:
     if isinstance(value, list):
         return tuple(str(item) for item in value)
@@ -173,7 +213,7 @@ def _as_str_tuple(value: Any, fallback: tuple[str, ...]) -> tuple[str, ...]:
 def load_config(path: Path | None = None, root: Path | None = None) -> Config:
     """Load `relic.toml`, falling back to defaults for anything absent."""
     base = root or Path.cwd()
-    config_path = path or base / CONFIG_FILENAME
+    config_path = path or find_upwards(base, CONFIG_FILENAME) or base / CONFIG_FILENAME
     if not config_path.is_file():
         return Config(path=config_path)
 
@@ -223,6 +263,7 @@ def load_config(path: Path | None = None, root: Path | None = None) -> Config:
             min_samples=int(eval_data.get("min_samples", 4)),
         ),
         providers=providers,
+        raw=data,
     )
 
 
@@ -233,7 +274,8 @@ def load_dotenv(path: Path | None = None, root: Path | None = None) -> dict[str,
     quotes. An existing environment variable always wins, so a shell export
     beats the file.
     """
-    env_path = path or (root or Path.cwd()) / ENV_FILENAME
+    base = root or Path.cwd()
+    env_path = path or find_upwards(base, ENV_FILENAME) or base / ENV_FILENAME
     loaded: dict[str, str] = {}
     if not env_path.is_file():
         return loaded

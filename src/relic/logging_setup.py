@@ -30,19 +30,24 @@ class JsonFormatter(logging.Formatter):
             "logger": record.name,
             "message": record.getMessage(),
         }
-        for key, value in record.__dict__.items():
-            if key not in _RESERVED and not key.startswith("_"):
-                payload[key] = value
+        payload.update(_extras(record))
         if record.exc_info:
             payload["exception"] = self.formatException(record.exc_info)
         return json.dumps(payload, default=str)
 
 
 class ConsoleFormatter(logging.Formatter):
-    """Short human-readable lines for the terminal."""
+    """Short human-readable lines for the terminal, carrying their extra fields.
+
+    The message alone is a label: five repetitions of "skipped candidate" say
+    nothing about which file or why, and the reason is the whole point of the
+    line. The JSON handler already kept them; this one dropped them.
+    """
 
     def format(self, record: logging.LogRecord) -> str:
-        return f"{record.levelname[0]} {record.getMessage()}"
+        line = f"{record.levelname[0]} {record.getMessage()}"
+        extras = " ".join(f"{key}={value}" for key, value in _extras(record).items())
+        return f"{line}  {extras}" if extras else line
 
 
 def setup_logging(
@@ -81,6 +86,15 @@ def setup_logging(
     file_handler.setFormatter(JsonFormatter())
     logger.addHandler(file_handler)
     return path
+
+
+def _extras(record: logging.LogRecord) -> dict[str, Any]:
+    """The fields a caller passed through `extra=`, and nothing else."""
+    return {
+        key: value
+        for key, value in record.__dict__.items()
+        if key not in _RESERVED and not key.startswith("_")
+    }
 
 
 def _level(name: str) -> int:

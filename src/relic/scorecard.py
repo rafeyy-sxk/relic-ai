@@ -6,9 +6,16 @@ also enforces: a provider whose success rate falls below the configured
 threshold, on enough samples to mean something, is switched off in `relic.toml`
 with the date, the metric, the value and the threshold written next to it.
 
-`relic scorecard --why <provider>` prints that record back. Nothing is deleted
-and nothing is hidden, so a decision can be read, argued with, and reversed by
-setting `enabled = true`.
+It acts on the other half of the measurement too. Finding that one model
+beats the configured one and then continuing to send every run through the
+worse one is not a measurement loop, it is a report. So when a provider's best
+model is not the one `relic.toml` names, and the configured model has its own
+eval record and scored lower, the configured model is replaced and the reason
+is written next to it.
+
+`relic scorecard --why <provider>` prints those records back. Nothing is
+deleted and nothing is hidden, so a decision can be read, argued with, and
+reversed by hand.
 """
 
 from __future__ import annotations
@@ -26,7 +33,12 @@ logger = get_logger(__name__)
 
 ACTION_DISABLED = "disabled"
 ACTION_REENABLED = "re-enabled"
+ACTION_MODEL_ADOPTED = "model-adopted"
 METRIC_SUCCESS_RATE = "success_rate"
+
+# What a provider's `enabled` becomes after each action. Adopting a model says
+# nothing about whether the provider is on, so it keeps whatever it was.
+_ENABLED_AFTER = {ACTION_DISABLED: False, ACTION_REENABLED: True}
 
 
 @dataclass(frozen=True)
@@ -128,7 +140,8 @@ def best_per_provider(scores: list[ProviderScore]) -> list[ProviderScore]:
     """One row per provider: its strongest model.
 
     A provider is judged on the best it can do, so one weak model does not
-    retire an adapter whose other models are fine.
+    retire an adapter whose other models are fine. Pass only rows that have
+    earned a verdict; see `judgeable`.
     """
     best: dict[str, ProviderScore] = {}
     for row in scores:
@@ -136,6 +149,18 @@ def best_per_provider(scores: list[ProviderScore]) -> list[ProviderScore]:
         if current is None or row.success_rate > current.success_rate:
             best[row.provider] = row
     return [best[name] for name in sorted(best)]
+
+
+def judgeable(scores: list[ProviderScore], minimum_samples: int) -> list[ProviderScore]:
+    """The rows with enough samples behind them to mean anything.
+
+    This has to run BEFORE the best model is picked, not after. Picking the
+    winner first and then applying the floor to the winner is how a two-file
+    smoke run cancels a retirement the full corpus earned: the smoke row wins
+    on rate, fails the floor, and the ten-file row that failed the bar is
+    discarded with it. Nothing is said, and `--why` reports no decisions.
+    """
+    return [row for row in scores if row.attempted >= minimum_samples]
 
 
 @dataclass(frozen=True)
@@ -178,30 +203,35 @@ def apply_thresholds(
     deliberately and stays off.
 
     A provider is judged on its best model, and never on fewer than
-    `min_samples` files, so a short run cannot retire a model on two files.
+    `min_samples` files, so a short run cannot retire a model on two files —
+    and, because the floor is applied before the best model is chosen, a short
+    run cannot rescue one either.
+
+    The model that earned the verdict becomes the configured model. Keeping a
+    provider alive on one model's score while every real run goes through a
+    different, worse one is the failure this closes.
     """
     stamp = (now or datetime.now(UTC)).date().isoformat()
     threshold = config.eval.min_success_rate
-    minimum_samples = config.eval.min_samples
+    eligible = judgeable(scores, config.eval.min_samples)
     decisions: list[Decision] = []
 
-    for row in best_per_provider(scores):
+    for row in best_per_provider(eligible):
         existing = config.provider(row.provider)
-        if row.attempted < minimum_samples:
-            continue
-
         below = row.success_rate < threshold
         if existing.enabled and below:
             decision = _decide(row, ACTION_DISABLED, threshold, stamp, below=True)
         elif not existing.enabled and not below and _disabled_by_relic(existing):
             decision = _decide(row, ACTION_REENABLED, threshold, stamp, below=False)
+        elif existing.enabled and (beaten := _beaten_model(row, eligible, existing.model)):
+            decision = _adopt(row, beaten, threshold, stamp)
         else:
             continue
 
         config.providers[row.provider] = ProviderConfig(
             name=row.provider,
-            enabled=decision.action == ACTION_REENABLED,
-            model=existing.model or row.model,
+            enabled=_ENABLED_AFTER.get(decision.action, existing.enabled),
+            model=row.model,
             base_url=existing.base_url,
             decisions=(*existing.decisions, decision.to_dict()),
         )
@@ -211,6 +241,7 @@ def apply_thresholds(
             extra={
                 "provider": row.provider,
                 "action": decision.action,
+                "model": row.model,
                 "success_rate": round(row.success_rate, 4),
                 "threshold": threshold,
             },
@@ -228,6 +259,43 @@ def _disabled_by_relic(entry: ProviderConfig) -> bool:
         if action in (ACTION_DISABLED, ACTION_REENABLED):
             return bool(action == ACTION_DISABLED)
     return False
+
+
+def _beaten_model(
+    row: ProviderScore, scores: list[ProviderScore], configured: str
+) -> ProviderScore | None:
+    """The configured model's own row, when the best model beat it.
+
+    Deliberately conservative. A configured model with no eval record is not
+    evidence of anything, so it is left alone rather than replaced on a hunch;
+    an unmeasured pin stays pinned and says so by staying.
+    """
+    if not configured or row.model == configured:
+        return None
+    current = next(
+        (s for s in scores if s.provider == row.provider and s.model == configured), None
+    )
+    if current is None or row.success_rate <= current.success_rate:
+        return None
+    return current
+
+
+def _adopt(row: ProviderScore, beaten: ProviderScore, threshold: float, stamp: str) -> Decision:
+    return Decision(
+        provider=row.provider,
+        action=ACTION_MODEL_ADOPTED,
+        metric=METRIC_SUCCESS_RATE,
+        value=row.success_rate,
+        threshold=threshold,
+        samples=row.attempted,
+        date=stamp,
+        reason=(
+            f"{row.model} cleared {row.refactored} of {row.attempted} corpus files "
+            f"({row.success_rate:.0%}) against {beaten.model} at "
+            f"{beaten.refactored} of {beaten.attempted} ({beaten.success_rate:.0%}), "
+            f"so it is now the configured model."
+        ),
+    )
 
 
 def _decide(
