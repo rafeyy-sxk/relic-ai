@@ -469,9 +469,15 @@ therefore the easiest to leave in place out of politeness:
 [providers.mock]
 enabled = false
 model = "deterministic-rewrites"
-decisions = [
-    { date = "2026-09-14", action = "disabled", metric = "success_rate", value = 0.25, threshold = 0.6, samples = 8, reason = "best model deterministic-rewrites: 2 of 8 corpus files cleared every gate (25%), below the 60% threshold." },
-]
+
+[[providers.mock.decisions]]
+date = "2026-09-14"
+action = "disabled"
+metric = "success_rate"
+value = 0.25
+threshold = 0.6
+samples = 8
+reason = "best model deterministic-rewrites: 2 of 8 corpus files cleared every gate (25%), below the 60% threshold."
 ```
 
 **Disabled means a run stops choosing it.** That is the part that is usually
