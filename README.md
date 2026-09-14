@@ -213,9 +213,10 @@ $ git status --short
 ?? .relic/
 ```
 
-Two applied, one refused. `main` is exactly where you left it, the two changes
-are on branches of their own, and the only thing in `git status` is the run
-record. The third file is the point of the whole design: its safety net was
+Two applied, one refused. (The run id and the timestamps in the branch names
+are per-run; everything else reproduces.) `main` is exactly where you left it,
+the two changes are on branches of their own, and the only thing in
+`git status` is the run record. The third file is the point of the whole design: its safety net was
 fine — it caught 6 of 6 planted defects — and the refactor still did not lower
 complexity, so there was nothing worth a branch and Relic said so.
 
@@ -283,10 +284,10 @@ $ relic scan . --limit 5
 file             score  complexity  worst block  lines  tested
 ---------------  -----  ----------  -----------  -----  ------
 rewrites.py      369.3         106           15    288     yes
-scorecard.py     251.7          66           11    372     yes
+scorecard.py     262.2          69           11    387     yes
 mutation.py      244.3          65           12    313     yes
 characterize.py  238.4          61           18    284     yes
-config.py        209.4          55           10    294     yes
+config.py        223.0          59           10    310     yes
 ```
 
 That is Relic ranking its own source, which is the honest way to show a
@@ -494,7 +495,7 @@ groq         enabled         yes     openai/gpt-oss-120b
 mock        disabled         yes  deterministic-rewrites
 mock-naive  disabled         yes          naive-rewrites
 ollama      disabled         yes           qwen2.5-coder
-openai      disabled         yes             gpt-4o-mini
+openai      disabled      no key             gpt-4o-mini
 
 state       whether a run with no --provider picks it
 configured  whether Relic has what it needs to build the call. It does
