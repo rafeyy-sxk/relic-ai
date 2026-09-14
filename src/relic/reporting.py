@@ -134,21 +134,36 @@ def render_scorecard(scores: list[ProviderScore]) -> str:
 
 
 def render_outcome_breakdown(scores: list[ProviderScore]) -> str:
-    """Why each provider's files ended where they did."""
+    """Why each provider's files ended where they did.
+
+    Identified by provider *and* model, the same way the main table is. One
+    provider can serve several models, so a provider-only first column makes
+    three rows read as the same thing and hides which model produced which
+    result.
+    """
     if not scores:
         return ""
-    rows = []
-    for row in scores:
-        rows.append(
-            [
-                row.provider,
-                str(row.outcomes[Outcome.REFACTORED.value]),
-                str(row.outcomes[Outcome.SKIPPED_SAFETY_NET.value]),
-                str(row.outcomes[Outcome.SKIPPED_VACUOUS_TESTS.value]),
-                str(row.outcomes[Outcome.SKIPPED_VERIFICATION.value]),
-                str(row.outcomes[Outcome.SKIPPED_NO_IMPROVEMENT.value]),
-                str(row.outcomes[Outcome.ERROR.value]),
-            ]
-        )
-    headers = ["provider", "applied", "net failed", "vacuous", "behaviour", "no gain", "error"]
+    rows = [
+        [
+            row.provider,
+            row.model[:28],
+            str(row.outcomes[Outcome.REFACTORED.value]),
+            str(row.outcomes[Outcome.SKIPPED_SAFETY_NET.value]),
+            str(row.outcomes[Outcome.SKIPPED_VACUOUS_TESTS.value]),
+            str(row.outcomes[Outcome.SKIPPED_VERIFICATION.value]),
+            str(row.outcomes[Outcome.SKIPPED_NO_IMPROVEMENT.value]),
+            str(row.outcomes[Outcome.ERROR.value]),
+        ]
+        for row in scores
+    ]
+    headers = [
+        "provider",
+        "model",
+        "applied",
+        "net failed",
+        "vacuous",
+        "behaviour",
+        "no gain",
+        "error",
+    ]
     return _table(headers, rows)

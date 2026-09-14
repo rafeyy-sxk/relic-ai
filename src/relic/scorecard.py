@@ -25,6 +25,7 @@ from relic.models import Outcome, Usage
 logger = get_logger(__name__)
 
 ACTION_DISABLED = "disabled"
+ACTION_REENABLED = "re-enabled"
 METRIC_SUCCESS_RATE = "success_rate"
 
 
@@ -139,7 +140,7 @@ def best_per_provider(scores: list[ProviderScore]) -> list[ProviderScore]:
 
 @dataclass(frozen=True)
 class Decision:
-    """A provider being switched off, and the evidence for it."""
+    """A provider being switched off or back on, and the evidence for it."""
 
     provider: str
     action: str
@@ -165,10 +166,19 @@ class Decision:
 def apply_thresholds(
     config: Config, scores: list[ProviderScore], *, now: datetime | None = None
 ) -> list[Decision]:
-    """Disable any provider that failed the bar, and write the reason down.
+    """Act on the numbers, in both directions, and write the reason down.
 
-    A provider is only judged once it has enough samples, so a short run cannot
-    retire a model on two files. Providers already disabled are left alone.
+    Disabling only would be a ratchet: a provider that recovers, or one
+    switched off on a bad run, stays off until a person happens to notice. So
+    a provider Relic disabled is switched back on when it clears the bar again.
+
+    The one thing this never does is re-enable a provider a *person* disabled.
+    Relic only reverses its own decisions, identified by a decision record it
+    wrote; a provider with `enabled = false` and no such record was turned off
+    deliberately and stays off.
+
+    A provider is judged on its best model, and never on fewer than
+    `min_samples` files, so a short run cannot retire a model on two files.
     """
     stamp = (now or datetime.now(UTC)).date().isoformat()
     threshold = config.eval.min_success_rate
@@ -177,39 +187,30 @@ def apply_thresholds(
 
     for row in best_per_provider(scores):
         existing = config.provider(row.provider)
-        if not existing.enabled:
-            continue
         if row.attempted < minimum_samples:
             continue
-        if row.success_rate >= threshold:
+
+        below = row.success_rate < threshold
+        if existing.enabled and below:
+            decision = _decide(row, ACTION_DISABLED, threshold, stamp, below=True)
+        elif not existing.enabled and not below and _disabled_by_relic(existing):
+            decision = _decide(row, ACTION_REENABLED, threshold, stamp, below=False)
+        else:
             continue
 
-        decision = Decision(
-            provider=row.provider,
-            action=ACTION_DISABLED,
-            metric=METRIC_SUCCESS_RATE,
-            value=row.success_rate,
-            threshold=threshold,
-            samples=row.attempted,
-            date=stamp,
-            reason=(
-                f"best model {row.model}: {row.refactored} of {row.attempted} corpus "
-                f"files cleared every gate ({row.success_rate:.0%}), below the "
-                f"{threshold:.0%} threshold."
-            ),
-        )
         config.providers[row.provider] = ProviderConfig(
             name=row.provider,
-            enabled=False,
+            enabled=decision.action == ACTION_REENABLED,
             model=existing.model or row.model,
             base_url=existing.base_url,
             decisions=(*existing.decisions, decision.to_dict()),
         )
         decisions.append(decision)
         logger.info(
-            "provider disabled by the numbers",
+            "provider state changed by the numbers",
             extra={
                 "provider": row.provider,
+                "action": decision.action,
                 "success_rate": round(row.success_rate, 4),
                 "threshold": threshold,
             },
@@ -218,6 +219,35 @@ def apply_thresholds(
     if decisions:
         config.save()
     return decisions
+
+
+def _disabled_by_relic(entry: ProviderConfig) -> bool:
+    """True when the last thing Relic recorded about this provider was a disable."""
+    for record in reversed(entry.decisions):
+        action = record.get("action")
+        if action in (ACTION_DISABLED, ACTION_REENABLED):
+            return bool(action == ACTION_DISABLED)
+    return False
+
+
+def _decide(
+    row: ProviderScore, action: str, threshold: float, stamp: str, *, below: bool
+) -> Decision:
+    comparison = "below" if below else "at or above"
+    return Decision(
+        provider=row.provider,
+        action=action,
+        metric=METRIC_SUCCESS_RATE,
+        value=row.success_rate,
+        threshold=threshold,
+        samples=row.attempted,
+        date=stamp,
+        reason=(
+            f"best model {row.model}: {row.refactored} of {row.attempted} corpus "
+            f"files cleared every gate ({row.success_rate:.0%}), {comparison} the "
+            f"{threshold:.0%} threshold."
+        ),
+    )
 
 
 def explain(config: Config, provider: str) -> str:
@@ -244,5 +274,11 @@ def explain(config: Config, provider: str) -> str:
         if reason:
             lines.append(f"      {reason}")
     lines.append("")
-    lines.append(f"  To put it back: set enabled = true under [providers.{provider}].")
+    if entry.enabled:
+        lines.append(
+            f"  To switch it off by hand: set enabled = false under [providers.{provider}]."
+        )
+    else:
+        lines.append(f"  To put it back: set enabled = true under [providers.{provider}].")
+        lines.append("  Relic re-enables it on its own if it clears the bar on a later eval.")
     return "\n".join(lines)

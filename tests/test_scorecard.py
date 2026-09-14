@@ -258,3 +258,94 @@ def test_the_breakdown_shows_where_files_stopped() -> None:
         [score(record_of("p", [Outcome.REFACTORED, Outcome.SKIPPED_VACUOUS_TESTS]))]
     )
     assert "vacuous" in rendered
+
+
+def test_the_breakdown_names_the_model_so_rows_can_be_told_apart() -> None:
+    """One provider can serve several models; a provider-only column hides which."""
+    fast = record_of("groq", [Outcome.REFACTORED] * 4)
+    fast.model = "qwen/qwen3.8-27b"
+    slow = record_of("groq", [Outcome.ERROR] * 4)
+    slow.model = "openai/gpt-oss-20b"
+
+    rendered = render_outcome_breakdown([score(fast), score(slow)])
+
+    assert "qwen/qwen3.8-27b" in rendered
+    assert "openai/gpt-oss-20b" in rendered
+    assert rendered.splitlines()[0].split() == [
+        "provider",
+        "model",
+        "applied",
+        "net",
+        "failed",
+        "vacuous",
+        "behaviour",
+        "no",
+        "gain",
+        "error",
+    ]
+
+
+def test_a_recovered_provider_is_switched_back_on(tmp_path: Path) -> None:
+    """Disabling only would be a ratchet: a model that recovers stays off."""
+    config = Config(
+        path=tmp_path / "relic.toml",
+        eval=EvalConfig(min_success_rate=0.6, min_samples=2),
+        providers={"groq": ProviderConfig(name="groq")},
+    )
+    apply_thresholds(config, [score(record_of("groq", [Outcome.ERROR] * 4))], now=WHEN)
+    assert config.providers["groq"].enabled is False
+
+    decisions = apply_thresholds(
+        config, [score(record_of("groq", [Outcome.REFACTORED] * 4))], now=WHEN
+    )
+
+    assert [d.action for d in decisions] == ["re-enabled"]
+    assert config.providers["groq"].enabled is True
+    assert len(config.providers["groq"].decisions) == 2
+    assert "at or above the 60% threshold" in config.providers["groq"].decisions[1]["reason"]
+
+
+def test_a_provider_a_person_disabled_is_never_switched_back_on(tmp_path: Path) -> None:
+    """Relic reverses its own decisions, not anyone else's."""
+    config = Config(
+        path=tmp_path / "relic.toml",
+        eval=EvalConfig(min_success_rate=0.6, min_samples=2),
+        providers={"openai": ProviderConfig(name="openai", enabled=False)},
+    )
+
+    decisions = apply_thresholds(
+        config, [score(record_of("openai", [Outcome.REFACTORED] * 4))], now=WHEN
+    )
+
+    assert decisions == []
+    assert config.providers["openai"].enabled is False
+
+
+def test_re_enabling_is_not_repeated_once_it_has_happened(tmp_path: Path) -> None:
+    config = Config(
+        path=tmp_path / "relic.toml",
+        eval=EvalConfig(min_success_rate=0.6, min_samples=2),
+        providers={"groq": ProviderConfig(name="groq")},
+    )
+    strong = [score(record_of("groq", [Outcome.REFACTORED] * 4))]
+    apply_thresholds(config, [score(record_of("groq", [Outcome.ERROR] * 4))], now=WHEN)
+    apply_thresholds(config, strong, now=WHEN)
+
+    assert apply_thresholds(config, strong, now=WHEN) == []
+    assert len(config.providers["groq"].decisions) == 2
+
+
+def test_the_decision_history_reads_in_order(tmp_path: Path) -> None:
+    config = Config(
+        path=tmp_path / "relic.toml",
+        eval=EvalConfig(min_success_rate=0.6, min_samples=2),
+        providers={"groq": ProviderConfig(name="groq", model="openai/gpt-oss-120b")},
+    )
+    apply_thresholds(config, [score(record_of("groq", [Outcome.ERROR] * 4))], now=WHEN)
+    apply_thresholds(config, [score(record_of("groq", [Outcome.REFACTORED] * 4))], now=WHEN)
+
+    text = explain(config, "groq")
+
+    assert "groq is currently enabled" in text
+    assert text.index("disabled  success_rate") < text.index("re-enabled  success_rate")
+    assert "set enabled = false" in text
