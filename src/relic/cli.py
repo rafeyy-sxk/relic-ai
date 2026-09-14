@@ -14,7 +14,7 @@ from typing import Annotated
 import typer
 
 from relic import __version__
-from relic.config import Config, load_config, load_dotenv
+from relic.config import Config, ProviderConfig, load_config, load_dotenv
 from relic.evaluator import EvalError, load_records, run_eval, save_record
 from relic.gitops import is_repo, relic_branch, repo_root
 from relic.ledger import new_run_id
@@ -23,6 +23,7 @@ from relic.models import Outcome
 from relic.pipeline import PipelineOptions, refactor_file
 from relic.providers import (
     ProviderError,
+    build,
     build_from_config,
     registered_names,
     usable_providers,
@@ -45,6 +46,7 @@ from relic.scorecard import (
     apply_thresholds,
     explain,
     load_scores,
+    retired_by_relic,
 )
 from relic.watcher import WatchError, WatchOptions, watch
 
@@ -100,10 +102,18 @@ def _bootstrap(
     config = load_config(root=root)
     setup_logging(log_level, quiet=quiet)
     name = provider_name or default_provider(config)
-    if model:
-        entry = config.provider(name)
-        config.providers[name] = replace(entry, model=model)
-    return config, build_from_config(name, config), name
+    return config, build(name, _entry(config, name, model)), name
+
+
+def _entry(config: Config, name: str, model: str) -> ProviderConfig:
+    """This provider's config, with `--model` applied for this run only.
+
+    Writing the override into `config.providers` was a leak: `relic eval`
+    saves the config whenever a decision fires, so a one-off
+    `-p groq -m some-model` persisted that model into the committed file.
+    """
+    entry = config.provider(name)
+    return replace(entry, model=model) if model else entry
 
 
 def _fail(message: str) -> None:
@@ -274,7 +284,11 @@ def eval_command(
     load_dotenv()
     config = load_config()
     setup_logging(log_level, quiet=False)
-    names = [provider] if provider else config.enabled_providers()
+    # Retired providers are re-measured, not forgotten. Excluding them made the
+    # advertised automatic re-enable unreachable: a provider Relic never runs
+    # can never improve the record that would reverse the decision.
+    retired = [] if provider else retired_by_relic(config)
+    names = [provider] if provider else config.enabled_providers() + retired
     if not names:
         _fail("No providers are enabled. Add one under [providers] in relic.toml.")
 
@@ -282,12 +296,12 @@ def eval_command(
     scored = 0
     for name in names:
         try:
-            if model:
-                config.providers[name] = replace(config.provider(name), model=model)
-            instance = build_from_config(name, config)
+            instance = build(name, _entry(config, name, model))
             if not instance.available():
                 typer.echo(f"{name}: skipped, not configured")
                 continue
+            if name in retired:
+                typer.echo(f"{name}: retired, re-measuring to see if it has earned its way back")
             record = run_eval(instance, config, limit=limit or None)
         except (ProviderError, EvalError) as error:
             typer.secho(f"{name}: {error}", err=True, fg=typer.colors.YELLOW)

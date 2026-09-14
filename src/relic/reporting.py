@@ -122,11 +122,15 @@ def render_run(ledger: RunLedger) -> str:
         f"considered {ledger.considered} files, acted on {len(ledger.results)}",
         "",
     ]
-    if ledger.budget_spent:
+    if ledger.budget_spent and ledger.considered > len(ledger.results):
+        # Only worth saying when there was more it could have done. The cap is
+        # the run's, not the invocation's, so a resume that finds nothing left
+        # to spend it on needs to say why rather than print an empty run.
         lines.insert(
             2,
-            f"this run has spent its cap of {ledger.max_files} files; "
-            f"start a new run to go further",
+            f"{ledger.considered - len(ledger.results)} candidates left, and this run has "
+            f"spent its cap of {ledger.max_files}. Raise --max-files on a resume, or "
+            f"start a new run.",
         )
     for outcome, label in OUTCOME_LABELS.items():
         count = counts[outcome.value]

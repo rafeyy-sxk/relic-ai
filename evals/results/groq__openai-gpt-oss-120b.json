@@ -2,27 +2,27 @@
   "version": 1,
   "provider": "groq",
   "model": "openai/gpt-oss-120b",
-  "run_at": "2026-09-14T14:55:31.864085+00:00",
+  "run_at": "2026-09-14T17:40:36.184361+00:00",
   "corpus": "evals/corpus",
   "corpus_files": 8,
-  "wall_time_s": 113.224,
+  "wall_time_s": 132.719,
   "usage": {
-    "prompt_tokens": 6920,
-    "completion_tokens": 14005,
-    "total_tokens": 20925
+    "prompt_tokens": 7982,
+    "completion_tokens": 16811,
+    "total_tokens": 24793
   },
   "results": [
     {
       "path": "evals/corpus/billing.py",
-      "outcome": "skipped_verification",
-      "detail": "the safety net failed on the refactored file (13 collected, 1 failed (failed))",
+      "outcome": "refactored",
+      "detail": "dry run: would apply (11 -> 7)",
       "provider": "groq",
       "model": "openai/gpt-oss-120b",
       "lines_before": 36,
-      "lines_after": 68,
+      "lines_after": 66,
       "complexity_before": 11,
-      "complexity_after": 8,
-      "tests_generated": 13,
+      "complexity_after": 7,
+      "tests_generated": 21,
       "safety_net_passed": true,
       "mutation": {
         "total": 12,
@@ -31,47 +31,49 @@
         "survivors": [
           "constant: 0 -> 1",
           "constant: 100 -> 101"
-        ]
+        ],
+        "timed_out": 0
       },
-      "verification_passed": false,
+      "verification_passed": true,
       "branch": null,
       "usage": {
         "prompt_tokens": 1049,
-        "completion_tokens": 1940,
-        "total_tokens": 2989
+        "completion_tokens": 3024,
+        "total_tokens": 4073
       },
-      "wall_time_s": 7.894,
-      "evidence": {
-        "verification_output": "..F..........                                                            [100%]\n=================================== FAILURES ===================================\n__________________ test_line_total_mismatched_lengths_raises ___________________\ntest_billing.py:21: in test_line_total_mismatched_lengths_raises\n    with pytest.raises(IndexError):\n         ^^^^^^^^^^^^^^^^^^^^^^^^^\nE   Failed: DID NOT RAISE IndexError\n=========================== short test summary info ============================\nFAILED test_billing.py::test_line_total_mismatched_lengths_raises - Failed: D...\n1 failed, 12 passed in 0.02s"
-      }
+      "wall_time_s": 9.76,
+      "evidence": {}
     },
     {
       "path": "evals/corpus/gradebook.py",
-      "outcome": "refactored",
-      "detail": "dry run: would apply (18 -> 15)",
+      "outcome": "skipped_verification",
+      "detail": "the safety net failed on the refactored file (14 collected, 3 failed (failed))",
       "provider": "groq",
       "model": "openai/gpt-oss-120b",
       "lines_before": 43,
-      "lines_after": 96,
+      "lines_after": 78,
       "complexity_before": 18,
       "complexity_after": 15,
-      "tests_generated": 7,
+      "tests_generated": 14,
       "safety_net_passed": true,
       "mutation": {
         "total": 12,
         "killed": 12,
         "score": 1.0,
-        "survivors": []
+        "survivors": [],
+        "timed_out": 0
       },
-      "verification_passed": true,
+      "verification_passed": false,
       "branch": null,
       "usage": {
         "prompt_tokens": 1113,
-        "completion_tokens": 2516,
-        "total_tokens": 3629
+        "completion_tokens": 2320,
+        "total_tokens": 3433
       },
-      "wall_time_s": 9.88,
-      "evidence": {}
+      "wall_time_s": 8.028,
+      "evidence": {
+        "verification_output": "....F...F....F                                                           [100%]\n=================================== FAILURES ===================================\n_________________ test_total_raises_type_error_on_non_numeric __________________\ntest_gradebook.py:40: in test_total_raises_type_error_on_non_numeric\n    gb.record(\"not a number\")\ngradebook.py:34: in record\n    self.scores.append(float(value))\n                       ^^^^^^^^^^^^\nE   ValueError: could not convert string to float: 'not a number'\n______________________ test_average_propagates_type_error ______________________\ntest_gradebook.py:69: in test_average_propagates_type_error\n    gb.record(\"oops\")\ngradebook.py:34: in record\n    self.scores.append(float(value))\n                       ^^^^^^^^^^^^\nE   ValueError: could not convert string to float: 'oops'\n____________ test_letter_with_non_numeric_average_raises_type_error ____________\ntest_gradebook.py:125: in test_letter_with_non_numeric_average_raises_type_error\n    gb.record(\"bad\")\ngradebook.py:34: in record\n    self.scores.append(float(value))\n                       ^^^^^^^^^^^^\nE   ValueError: could not convert string to float: 'bad'\n=========================== short test summary info ============================\nFAILED test_gradebook.py::test_total_raises_type_error_on_non_numeric - Value...\nFAILED test_gradebook.py::test_average_propagates_type_error - ValueError: co...\nFAILED test_gradebook.py::test_letter_with_non_numeric_average_raises_type_error\n3 failed, 11 passed in 0.02s"
+      }
     },
     {
       "path": "evals/corpus/inventory.py",
@@ -80,50 +82,51 @@
       "provider": "groq",
       "model": "openai/gpt-oss-120b",
       "lines_before": 37,
-      "lines_after": 64,
+      "lines_after": 77,
       "complexity_before": 15,
       "complexity_after": 10,
-      "tests_generated": 6,
+      "tests_generated": 5,
       "safety_net_passed": true,
       "mutation": {
         "total": 8,
         "killed": 8,
         "score": 1.0,
-        "survivors": []
+        "survivors": [],
+        "timed_out": 0
       },
       "verification_passed": true,
       "branch": null,
       "usage": {
         "prompt_tokens": 1050,
-        "completion_tokens": 2359,
-        "total_tokens": 3409
+        "completion_tokens": 1975,
+        "total_tokens": 3025
       },
-      "wall_time_s": 8.743,
+      "wall_time_s": 10.117,
       "evidence": {}
     },
     {
       "path": "evals/corpus/logstats.py",
       "outcome": "skipped_safety_net",
-      "detail": "generated tests do not pass on the original (10 collected, 1 failed (failed))",
+      "detail": "generated tests do not pass on the original (11 collected, 4 failed (failed))",
       "provider": "groq",
       "model": "openai/gpt-oss-120b",
       "lines_before": 36,
       "lines_after": 0,
       "complexity_before": 12,
       "complexity_after": 0,
-      "tests_generated": 10,
+      "tests_generated": 11,
       "safety_net_passed": false,
       "mutation": null,
       "verification_passed": false,
       "branch": null,
       "usage": {
         "prompt_tokens": 497,
-        "completion_tokens": 742,
-        "total_tokens": 1239
+        "completion_tokens": 1377,
+        "total_tokens": 1874
       },
-      "wall_time_s": 6.242,
+      "wall_time_s": 9.77,
       "evidence": {
-        "safety_net_output": "..F.......                                                               [100%]\n=================================== FAILURES ===================================\n__________________________ test_count_errors_various ___________________________\ntest_logstats.py:42: in test_count_errors_various\n    assert logstats.count_errors(lines) == 3\nE   AssertionError: assert 4 == 3\nE    +  where 4 = <function count_errors at 0x107ab31a0>(['ERROR something happened', 'ERROR: something happened', 'error: lower case', 'INFO: all good', 'ERROR', 'WARNING: watch out', ...])\nE    +    where <function count_errors at 0x107ab31a0> = logstats.count_errors\n=========================== short test summary info ============================\nFAILED test_logstats.py::test_count_errors_various - AssertionError: assert 4...\n1 failed, 9 passed in 0.01s"
+        "safety_net_output": "..FFF.F....                                                              [100%]\n=================================== FAILURES ===================================\n______________________ test_severities_non_string_raises _______________________\ntest_logstats.py:40: in test_severities_non_string_raises\n    logstats.severities([123])\nlogstats.py:7: in severities\n    if \":\" in line:\n       ^^^^^^^^^^^\nE   TypeError: argument of type 'int' is not iterable\n___________________________ test_count_errors_basic ____________________________\ntest_logstats.py:56: in test_count_errors_basic\n    assert logstats.count_errors(lines) == 3\nE   AssertionError: assert 4 == 3\nE    +  where 4 = <function count_errors at 0x106e732e0>(['ERROR: something broke', 'ERROR', 'ERRORS are many', 'error lower case', 'WARN: not an error', '', ...])\nE    +    where <function count_errors at 0x106e732e0> = logstats.count_errors\n_____________________ test_count_errors_empty_and_boundary _____________________\ntest_logstats.py:62: in test_count_errors_empty_and_boundary\n    assert logstats.count_errors([\"ERRORS\"]) == 0\nE   AssertionError: assert 1 == 0\nE    +  where 1 = <function count_errors at 0x106e732e0>(['ERRORS'])\nE    +    where <function count_errors at 0x106e732e0> = logstats.count_errors\n___________________________ test_longest_line_empty ____________________________\ntest_logstats.py:75: in test_longest_line_empty\n    assert logstats.longest_line((x for x in [])) == \"\"\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nlogstats.py:25: in longest_line\n    longest = lines[0]\n              ^^^^^^^^\nE   TypeError: 'generator' object is not subscriptable\n=========================== short test summary info ============================\nFAILED test_logstats.py::test_severities_non_string_raises - TypeError: argum...\nFAILED test_logstats.py::test_count_errors_basic - AssertionError: assert 4 == 3\nFAILED test_logstats.py::test_count_errors_empty_and_boundary - AssertionErro...\nFAILED test_logstats.py::test_longest_line_empty - TypeError: 'generator' obj...\n4 failed, 7 passed in 0.02s"
       }
     },
     {
@@ -133,10 +136,10 @@
       "provider": "groq",
       "model": "openai/gpt-oss-120b",
       "lines_before": 41,
-      "lines_after": 78,
+      "lines_after": 74,
       "complexity_before": 14,
       "complexity_after": 13,
-      "tests_generated": 5,
+      "tests_generated": 14,
       "safety_net_passed": true,
       "mutation": {
         "total": 12,
@@ -144,42 +147,50 @@
         "score": 0.9167,
         "survivors": [
           "constant: 5 -> 6"
-        ]
+        ],
+        "timed_out": 0
       },
       "verification_passed": true,
       "branch": null,
       "usage": {
         "prompt_tokens": 1050,
-        "completion_tokens": 2146,
-        "total_tokens": 3196
+        "completion_tokens": 2119,
+        "total_tokens": 3169
       },
-      "wall_time_s": 29.355,
+      "wall_time_s": 27.686,
       "evidence": {}
     },
     {
       "path": "evals/corpus/payroll.py",
-      "outcome": "skipped_safety_net",
-      "detail": "generated tests do not pass on the original (29 collected, 1 failed (failed))",
+      "outcome": "refactored",
+      "detail": "dry run: would apply (14 -> 8)",
       "provider": "groq",
       "model": "openai/gpt-oss-120b",
       "lines_before": 45,
-      "lines_after": 0,
+      "lines_after": 86,
       "complexity_before": 14,
-      "complexity_after": 0,
-      "tests_generated": 8,
-      "safety_net_passed": false,
-      "mutation": null,
-      "verification_passed": false,
+      "complexity_after": 8,
+      "tests_generated": 14,
+      "safety_net_passed": true,
+      "mutation": {
+        "total": 12,
+        "killed": 10,
+        "score": 0.8333,
+        "survivors": [
+          "constant: 0 -> 1",
+          "constant: 100 -> 101"
+        ],
+        "timed_out": 0
+      },
+      "verification_passed": true,
       "branch": null,
       "usage": {
-        "prompt_tokens": 574,
-        "completion_tokens": 1350,
-        "total_tokens": 1924
+        "prompt_tokens": 1141,
+        "completion_tokens": 2289,
+        "total_tokens": 3430
       },
-      "wall_time_s": 5.644,
-      "evidence": {
-        "safety_net_output": "............................F                                            [100%]\n=================================== FAILURES ===================================\n______________________ test_deduct[123.45-12.5-108.0375] _______________________\ntest_payroll.py:92: in test_deduct\n    assert result == pytest.approx(expected)\nE   assert 108.01875 == 108.0375 \u00b1 1.1e-04\nE     \nE     comparison failed\nE     Obtained: 108.01875\nE     Expected: 108.0375 \u00b1 1.1e-04\n=========================== short test summary info ============================\nFAILED test_payroll.py::test_deduct[123.45-12.5-108.0375] - assert 108.01875 ...\n1 failed, 28 passed in 0.02s"
-      }
+      "wall_time_s": 27.47,
+      "evidence": {}
     },
     {
       "path": "evals/corpus/readings.py",
@@ -197,42 +208,47 @@
         "total": 12,
         "killed": 12,
         "score": 1.0,
-        "survivors": []
+        "survivors": [],
+        "timed_out": 0
       },
       "verification_passed": true,
       "branch": null,
       "usage": {
         "prompt_tokens": 1085,
-        "completion_tokens": 1958,
-        "total_tokens": 3043
+        "completion_tokens": 1917,
+        "total_tokens": 3002
       },
-      "wall_time_s": 17.165,
+      "wall_time_s": 21.5,
       "evidence": {}
     },
     {
       "path": "evals/corpus/textutil.py",
-      "outcome": "skipped_safety_net",
-      "detail": "generated tests do not pass on the original (26 collected, 1 failed (failed))",
+      "outcome": "refactored",
+      "detail": "dry run: would apply (13 -> 11)",
       "provider": "groq",
       "model": "openai/gpt-oss-120b",
       "lines_before": 40,
-      "lines_after": 0,
+      "lines_after": 61,
       "complexity_before": 13,
-      "complexity_after": 0,
-      "tests_generated": 5,
-      "safety_net_passed": false,
-      "mutation": null,
-      "verification_passed": false,
+      "complexity_after": 11,
+      "tests_generated": 21,
+      "safety_net_passed": true,
+      "mutation": {
+        "total": 6,
+        "killed": 6,
+        "score": 1.0,
+        "survivors": [],
+        "timed_out": 0
+      },
+      "verification_passed": true,
       "branch": null,
       "usage": {
-        "prompt_tokens": 502,
-        "completion_tokens": 994,
-        "total_tokens": 1496
+        "prompt_tokens": 997,
+        "completion_tokens": 1790,
+        "total_tokens": 2787
       },
-      "wall_time_s": 28.3,
-      "evidence": {
-        "safety_net_output": "....F.....................                                               [100%]\n=================================== FAILURES ===================================\n___________ test_word_lengths[punctuation! should, stay?-expected4] ____________\ntest_textutil.py:15: in test_word_lengths\n    assert textutil.word_lengths(input_text) == expected\nE   assert [12, 7, 5] == [12, 6, 5]\nE     \nE     At index 1 diff: 7 != 6\nE     Use -v to get more diff\n=========================== short test summary info ============================\nFAILED test_textutil.py::test_word_lengths[punctuation! should, stay?-expected4]\n1 failed, 25 passed in 0.02s"
-      }
+      "wall_time_s": 18.386,
+      "evidence": {}
     }
   ]
 }

@@ -252,6 +252,26 @@ def apply_thresholds(
     return decisions
 
 
+def retired_by_relic(config: Config) -> list[str]:
+    """Providers Relic switched off itself.
+
+    `relic eval` re-measures these alongside the enabled ones. Without that,
+    the re-enable path is unreachable: a disabled provider is excluded from
+    every default eval, so its stored record can never improve, so the one
+    line `relic scorecard --why` prints — "Relic re-enables it on its own if
+    it clears the bar on a later eval" — could not come true without a person
+    typing the provider's name.
+
+    A provider a *person* disabled is not in here and is not re-measured. That
+    is the same boundary the re-enable itself respects.
+    """
+    return sorted(
+        name
+        for name, entry in config.providers.items()
+        if not entry.enabled and _disabled_by_relic(entry)
+    )
+
+
 def _disabled_by_relic(entry: ProviderConfig) -> bool:
     """True when the last thing Relic recorded about this provider was a disable."""
     for record in reversed(entry.decisions):

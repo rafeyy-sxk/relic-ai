@@ -2,20 +2,20 @@
   "version": 1,
   "provider": "groq",
   "model": "openai/gpt-oss-20b",
-  "run_at": "2026-09-14T14:57:25.151270+00:00",
+  "run_at": "2026-09-14T17:38:19.799879+00:00",
   "corpus": "evals/corpus",
   "corpus_files": 8,
-  "wall_time_s": 155.294,
+  "wall_time_s": 136.283,
   "usage": {
-    "prompt_tokens": 1631,
-    "completion_tokens": 18154,
-    "total_tokens": 19785
+    "prompt_tokens": 2170,
+    "completion_tokens": 20296,
+    "total_tokens": 22466
   },
   "results": [
     {
       "path": "evals/corpus/billing.py",
       "outcome": "error",
-      "detail": "test generation failed: groq call failed: HTTP 400: Tool choice is required, but model did not call a tool",
+      "detail": "test generation failed: groq call failed: HTTP 400: Failed to parse tool call arguments as JSON",
       "provider": "groq",
       "model": "openai/gpt-oss-20b",
       "lines_before": 0,
@@ -32,33 +32,31 @@
         "completion_tokens": 0,
         "total_tokens": 0
       },
-      "wall_time_s": 9.859,
+      "wall_time_s": 9.279,
       "evidence": {}
     },
     {
       "path": "evals/corpus/gradebook.py",
-      "outcome": "skipped_safety_net",
-      "detail": "generated tests do not pass on the original (53 collected, 1 failed (failed))",
+      "outcome": "error",
+      "detail": "test generation failed: groq call failed: HTTP 400: Failed to parse tool call arguments as JSON",
       "provider": "groq",
       "model": "openai/gpt-oss-20b",
-      "lines_before": 43,
+      "lines_before": 0,
       "lines_after": 0,
-      "complexity_before": 18,
+      "complexity_before": 0,
       "complexity_after": 0,
-      "tests_generated": 37,
+      "tests_generated": 0,
       "safety_net_passed": false,
       "mutation": null,
       "verification_passed": false,
       "branch": null,
       "usage": {
-        "prompt_tokens": 560,
-        "completion_tokens": 7842,
-        "total_tokens": 8402
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0
       },
-      "wall_time_s": 10.38,
-      "evidence": {
-        "safety_net_output": "...................................F.................                    [100%]\n=================================== FAILURES ===================================\n___________________________ test_record_many_values ____________________________\ntest_gradebook.py:244: in test_record_many_values\n    assert gb.letter() == \"A\"\nE   AssertionError: assert 'F' == 'A'\nE     \nE     - A\nE     + F\n=========================== short test summary info ============================\nFAILED test_gradebook.py::test_record_many_values - AssertionError: assert 'F...\n1 failed, 52 passed in 0.03s"
-      }
+      "wall_time_s": 9.66,
+      "evidence": {}
     },
     {
       "path": "evals/corpus/inventory.py",
@@ -80,107 +78,11 @@
         "completion_tokens": 0,
         "total_tokens": 0
       },
-      "wall_time_s": 16.409,
+      "wall_time_s": 9.883,
       "evidence": {}
     },
     {
       "path": "evals/corpus/logstats.py",
-      "outcome": "skipped_safety_net",
-      "detail": "generated tests do not pass on the original (22 collected, 2 failed (failed))",
-      "provider": "groq",
-      "model": "openai/gpt-oss-20b",
-      "lines_before": 36,
-      "lines_after": 0,
-      "complexity_before": 12,
-      "complexity_after": 0,
-      "tests_generated": 22,
-      "safety_net_passed": false,
-      "mutation": null,
-      "verification_passed": false,
-      "branch": null,
-      "usage": {
-        "prompt_tokens": 497,
-        "completion_tokens": 3269,
-        "total_tokens": 3766
-      },
-      "wall_time_s": 4.431,
-      "evidence": {
-        "safety_net_output": "...FF.................                                                   [100%]\n=================================== FAILURES ===================================\n_________________________ test_severities_none_in_list _________________________\ntest_logstats.py:42: in test_severities_none_in_list\n    logstats.severities([None])\nlogstats.py:7: in severities\n    if \":\" in line:\n       ^^^^^^^^^^^\nE   TypeError: argument of type 'NoneType' is not iterable\n__________________________ test_severities_non_string __________________________\ntest_logstats.py:48: in test_severities_non_string\n    logstats.severities([123])\nlogstats.py:7: in severities\n    if \":\" in line:\n       ^^^^^^^^^^^\nE   TypeError: argument of type 'int' is not iterable\n=========================== short test summary info ============================\nFAILED test_logstats.py::test_severities_none_in_list - TypeError: argument o...\nFAILED test_logstats.py::test_severities_non_string - TypeError: argument of ...\n2 failed, 20 passed in 0.02s"
-      }
-    },
-    {
-      "path": "evals/corpus/orders.py",
-      "outcome": "error",
-      "detail": "test generation failed: groq call failed: HTTP 400: Failed to parse tool call arguments as JSON",
-      "provider": "groq",
-      "model": "openai/gpt-oss-20b",
-      "lines_before": 0,
-      "lines_after": 0,
-      "complexity_before": 0,
-      "complexity_after": 0,
-      "tests_generated": 0,
-      "safety_net_passed": false,
-      "mutation": null,
-      "verification_passed": false,
-      "branch": null,
-      "usage": {
-        "prompt_tokens": 0,
-        "completion_tokens": 0,
-        "total_tokens": 0
-      },
-      "wall_time_s": 17.89,
-      "evidence": {}
-    },
-    {
-      "path": "evals/corpus/payroll.py",
-      "outcome": "skipped_safety_net",
-      "detail": "generated tests do not pass on the original (23 collected, 1 failed (failed))",
-      "provider": "groq",
-      "model": "openai/gpt-oss-20b",
-      "lines_before": 45,
-      "lines_after": 0,
-      "complexity_before": 14,
-      "complexity_after": 0,
-      "tests_generated": 23,
-      "safety_net_passed": false,
-      "mutation": null,
-      "verification_passed": false,
-      "branch": null,
-      "usage": {
-        "prompt_tokens": 574,
-        "completion_tokens": 7043,
-        "total_tokens": 7617
-      },
-      "wall_time_s": 27.705,
-      "evidence": {
-        "safety_net_output": "................F......                                                  [100%]\n=================================== FAILURES ===================================\n_________________________ test_deduct_percent_between __________________________\ntest_payroll.py:108: in test_deduct_percent_between\n    assert payroll.deduct(100, 0.0001) == pytest.approx(99.999)\nE   assert 99.9999 == 99.999 \u00b1 1.0e-04\nE     \nE     comparison failed\nE     Obtained: 99.9999\nE     Expected: 99.999 \u00b1 1.0e-04\n=========================== short test summary info ============================\nFAILED test_payroll.py::test_deduct_percent_between - assert 99.9999 == 99.99...\n1 failed, 22 passed in 0.02s"
-      }
-    },
-    {
-      "path": "evals/corpus/readings.py",
-      "outcome": "error",
-      "detail": "test generation failed: groq call failed: HTTP 413: Request too large for model `openai/gpt-oss-20b` in organization `org_01kkwj6rjsed1sp98bq69nxrs8` service tier `on_demand` on tokens per minute (TPM): Limit 8000, Requested 8388, please reduce your message size and try again. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing",
-      "provider": "groq",
-      "model": "openai/gpt-oss-20b",
-      "lines_before": 0,
-      "lines_after": 0,
-      "complexity_before": 0,
-      "complexity_after": 0,
-      "tests_generated": 0,
-      "safety_net_passed": false,
-      "mutation": null,
-      "verification_passed": false,
-      "branch": null,
-      "usage": {
-        "prompt_tokens": 0,
-        "completion_tokens": 0,
-        "total_tokens": 0
-      },
-      "wall_time_s": 58.936,
-      "evidence": {}
-    },
-    {
-      "path": "evals/corpus/textutil.py",
       "outcome": "error",
       "detail": "test generation failed: groq call failed: HTTP 400: Tool choice is required, but model did not call a tool",
       "provider": "groq",
@@ -199,7 +101,109 @@
         "completion_tokens": 0,
         "total_tokens": 0
       },
-      "wall_time_s": 9.685,
+      "wall_time_s": 9.259,
+      "evidence": {}
+    },
+    {
+      "path": "evals/corpus/orders.py",
+      "outcome": "refactored",
+      "detail": "dry run: would apply (14 -> 13)",
+      "provider": "groq",
+      "model": "openai/gpt-oss-20b",
+      "lines_before": 41,
+      "lines_after": 101,
+      "complexity_before": 14,
+      "complexity_after": 13,
+      "tests_generated": 13,
+      "safety_net_passed": true,
+      "mutation": {
+        "total": 12,
+        "killed": 12,
+        "score": 1.0,
+        "survivors": [],
+        "timed_out": 0
+      },
+      "verification_passed": true,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 1050,
+        "completion_tokens": 8913,
+        "total_tokens": 9963
+      },
+      "wall_time_s": 24.849,
+      "evidence": {}
+    },
+    {
+      "path": "evals/corpus/payroll.py",
+      "outcome": "skipped_safety_net",
+      "detail": "generated tests do not pass on the original (47 collected, 4 failed (failed))",
+      "provider": "groq",
+      "model": "openai/gpt-oss-20b",
+      "lines_before": 45,
+      "lines_after": 0,
+      "complexity_before": 14,
+      "complexity_after": 0,
+      "tests_generated": 5,
+      "safety_net_passed": false,
+      "mutation": null,
+      "verification_passed": false,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 574,
+        "completion_tokens": 5640,
+        "total_tokens": 6214
+      },
+      "wall_time_s": 11.11,
+      "evidence": {
+        "safety_net_output": "....F.............................FFF..........                          [100%]\n=================================== FAILURES ===================================\n_________________________ test_base_pay[45-10-475-int] _________________________\ntest_payroll.py:28: in test_base_pay\n    assert isinstance(result, expected_type), f\"Expected type {expected_type.__name__}, got {type(result).__name__}\"\nE   AssertionError: Expected type int, got float\nE   assert False\nE    +  where False = isinstance(475.0, <class 'int'>)\n__________________________ test_deduct[100-10-90-int] __________________________\ntest_payroll.py:126: in test_deduct\n    assert isinstance(result, expected_type), f\"Expected type {expected_type.__name__}, got {type(result).__name__}\"\nE   AssertionError: Expected type int, got float\nE   assert False\nE    +  where False = isinstance(90.0, <class 'int'>)\n__________________________ test_deduct[100-50-50-int] __________________________\ntest_payroll.py:126: in test_deduct\n    assert isinstance(result, expected_type), f\"Expected type {expected_type.__name__}, got {type(result).__name__}\"\nE   AssertionError: Expected type int, got float\nE   assert False\nE    +  where False = isinstance(50.0, <class 'int'>)\n__________________________ test_deduct[100-99-1-int] ___________________________\ntest_payroll.py:126: in test_deduct\n    assert isinstance(result, expected_type), f\"Expected type {expected_type.__name__}, got {type(result).__name__}\"\nE   AssertionError: Expected type int, got float\nE   assert False\nE    +  where False = isinstance(1.0, <class 'int'>)\n=========================== short test summary info ============================\nFAILED test_payroll.py::test_base_pay[45-10-475-int] - AssertionError: Expect...\nFAILED test_payroll.py::test_deduct[100-10-90-int] - AssertionError: Expected...\nFAILED test_payroll.py::test_deduct[100-50-50-int] - AssertionError: Expected...\nFAILED test_payroll.py::test_deduct[100-99-1-int] - AssertionError: Expected ...\n4 failed, 43 passed in 0.03s"
+      }
+    },
+    {
+      "path": "evals/corpus/readings.py",
+      "outcome": "skipped_safety_net",
+      "detail": "generated tests do not pass on the original (49 collected, 4 failed (failed))",
+      "provider": "groq",
+      "model": "openai/gpt-oss-20b",
+      "lines_before": 45,
+      "lines_after": 0,
+      "complexity_before": 17,
+      "complexity_after": 0,
+      "tests_generated": 49,
+      "safety_net_passed": false,
+      "mutation": null,
+      "verification_passed": false,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 546,
+        "completion_tokens": 5743,
+        "total_tokens": 6289
+      },
+      "wall_time_s": 55.458,
+      "evidence": {
+        "safety_net_output": "....F...............................FF....F......                        [100%]\n=================================== FAILURES ===================================\n______________________ test_to_celsius_negative_and_float ______________________\ntest_readings.py:39: in test_to_celsius_negative_and_float\n    assert_floats_equal(result, expected_c)\ntest_readings.py:9: in assert_floats_equal\n    assert a == pytest.approx(e)\nE   assert 38.05555555555556 == 37.77777777777778 \u00b1 3.8e-05\nE     \nE     comparison failed\nE     Obtained: 38.05555555555556\nE     Expected: 37.77777777777778 \u00b1 3.8e-05\n_______________________________ test_mixed_types _______________________________\ntest_readings.py:209: in test_mixed_types\n    assert readings.average(vals) == 42\nE   assert 51.0 == 42\nE    +  where 51.0 = <function average at 0x10b88bb00>([32, 212, 0, -40])\nE    +    where <function average at 0x10b88bb00> = readings.average\n_____________________________ test_floats_in_input _____________________________\ntest_readings.py:218: in test_floats_in_input\n    assert readings.average(vals) == pytest.approx(42.0)\nE   assert 51.0 == 42.0 \u00b1 4.2e-05\nE     \nE     comparison failed\nE     Obtained: 51.0\nE     Expected: 42.0 \u00b1 4.2e-05\n________________________ test_single_element_generator _________________________\ntest_readings.py:255: in test_single_element_generator\n    assert readings.to_celsius(gen) == [0.0]\nE   assert [5.555555555555555] == [0.0]\nE     \nE     At index 0 diff: 5.555555555555555 != 0.0\nE     Use -v to get more diff\n=========================== short test summary info ============================\nFAILED test_readings.py::test_to_celsius_negative_and_float - assert 38.05555...\nFAILED test_readings.py::test_mixed_types - assert 51.0 == 42\nFAILED test_readings.py::test_floats_in_input - assert 51.0 == 42.0 \u00b1 4.2e-05\nFAILED test_readings.py::test_single_element_generator - assert [5.5555555555...\n4 failed, 45 passed in 0.04s"
+      }
+    },
+    {
+      "path": "evals/corpus/textutil.py",
+      "outcome": "error",
+      "detail": "test generation failed: groq call failed: HTTP 413: Request too large for model `openai/gpt-oss-20b` in organization `org_01kkwj6rjsed1sp98bq69nxrs8` service tier `on_demand` on tokens per minute (TPM): Limit 8000, Requested 8401, please reduce your message size and try again. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing",
+      "provider": "groq",
+      "model": "openai/gpt-oss-20b",
+      "lines_before": 0,
+      "lines_after": 0,
+      "complexity_before": 0,
+      "complexity_after": 0,
+      "tests_generated": 0,
+      "safety_net_passed": false,
+      "mutation": null,
+      "verification_passed": false,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0
+      },
+      "wall_time_s": 6.783,
       "evidence": {}
     }
   ]

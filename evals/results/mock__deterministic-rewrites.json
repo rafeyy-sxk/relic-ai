@@ -2,10 +2,10 @@
   "version": 1,
   "provider": "mock",
   "model": "deterministic-rewrites",
-  "run_at": "2026-09-14T15:03:13.929224+00:00",
+  "run_at": "2026-09-14T17:37:31.138025+00:00",
   "corpus": "evals/corpus",
   "corpus_files": 8,
-  "wall_time_s": 13.304,
+  "wall_time_s": 13.885,
   "usage": {
     "prompt_tokens": 0,
     "completion_tokens": 0,
@@ -26,11 +26,13 @@
       "safety_net_passed": true,
       "mutation": {
         "total": 12,
-        "killed": 11,
-        "score": 0.9167,
+        "killed": 10,
+        "score": 0.8333,
         "survivors": [
+          "constant: 0 -> 1",
           "constant: 0 -> 1"
-        ]
+        ],
+        "timed_out": 0
       },
       "verification_passed": true,
       "branch": null,
@@ -39,7 +41,7 @@
         "completion_tokens": 0,
         "total_tokens": 0
       },
-      "wall_time_s": 2.044,
+      "wall_time_s": 2.091,
       "evidence": {}
     },
     {
@@ -61,9 +63,10 @@
         "survivors": [
           "constant: 0 -> 1",
           "constant: 0 -> 1",
-          "constant: 0 -> 1",
-          "constant: 90 -> 91"
-        ]
+          "constant: 90 -> 91",
+          "constant: 70 -> 71"
+        ],
+        "timed_out": 0
       },
       "verification_passed": false,
       "branch": null,
@@ -72,9 +75,9 @@
         "completion_tokens": 0,
         "total_tokens": 0
       },
-      "wall_time_s": 1.895,
+      "wall_time_s": 1.985,
       "evidence": {
-        "survivors": "constant: 0 -> 1; constant: 0 -> 1; constant: 0 -> 1; constant: 90 -> 91"
+        "survivors": "constant: 0 -> 1; constant: 0 -> 1; constant: 90 -> 91; constant: 70 -> 71"
       }
     },
     {
@@ -97,7 +100,8 @@
           "constant: 5 -> 6",
           "constant: 0 -> 1",
           "constant: 0 -> 1"
-        ]
+        ],
+        "timed_out": 0
       },
       "verification_passed": false,
       "branch": null,
@@ -106,7 +110,7 @@
         "completion_tokens": 0,
         "total_tokens": 0
       },
-      "wall_time_s": 1.322,
+      "wall_time_s": 1.394,
       "evidence": {
         "survivors": "constant: 5 -> 6; constant: 0 -> 1; constant: 0 -> 1"
       }
@@ -128,12 +132,13 @@
         "killed": 2,
         "score": 0.25,
         "survivors": [
-          "comparison: Gt -> LtE",
-          "arithmetic: Add -> Sub",
           "constant: 0 -> 1",
           "arithmetic: Add -> Sub",
-          "constant: 1 -> 2"
-        ]
+          "constant: 1 -> 2",
+          "constant: 0 -> 1",
+          "comparison: Gt -> LtE"
+        ],
+        "timed_out": 0
       },
       "verification_passed": false,
       "branch": null,
@@ -142,9 +147,9 @@
         "completion_tokens": 0,
         "total_tokens": 0
       },
-      "wall_time_s": 1.202,
+      "wall_time_s": 1.256,
       "evidence": {
-        "survivors": "comparison: Gt -> LtE; arithmetic: Add -> Sub; constant: 0 -> 1; arithmetic: Add -> Sub; constant: 1 -> 2"
+        "survivors": "constant: 0 -> 1; arithmetic: Add -> Sub; constant: 1 -> 2; constant: 0 -> 1; comparison: Gt -> LtE"
       }
     },
     {
@@ -164,11 +169,12 @@
         "killed": 8,
         "score": 0.6667,
         "survivors": [
-          "constant: 5 -> 6",
           "comparison: Gt -> LtE",
           "constant: 5 -> 6",
-          "comparison: Gt -> LtE"
-        ]
+          "comparison: Gt -> LtE",
+          "constant: 5 -> 6"
+        ],
+        "timed_out": 0
       },
       "verification_passed": false,
       "branch": null,
@@ -177,9 +183,9 @@
         "completion_tokens": 0,
         "total_tokens": 0
       },
-      "wall_time_s": 1.813,
+      "wall_time_s": 1.905,
       "evidence": {
-        "survivors": "constant: 5 -> 6; comparison: Gt -> LtE; constant: 5 -> 6; comparison: Gt -> LtE"
+        "survivors": "comparison: Gt -> LtE; constant: 5 -> 6; comparison: Gt -> LtE; constant: 5 -> 6"
       }
     },
     {
@@ -199,12 +205,13 @@
         "killed": 7,
         "score": 0.5833,
         "survivors": [
-          "arithmetic: Mult -> Add",
           "arithmetic: Sub -> Add",
-          "constant: 1.5 -> 2.5",
           "arithmetic: Mult -> Add",
-          "arithmetic: Mult -> Add"
-        ]
+          "arithmetic: Add -> Sub",
+          "constant: 0 -> 1",
+          "constant: 100 -> 101"
+        ],
+        "timed_out": 0
       },
       "verification_passed": false,
       "branch": null,
@@ -213,9 +220,9 @@
         "completion_tokens": 0,
         "total_tokens": 0
       },
-      "wall_time_s": 1.83,
+      "wall_time_s": 1.922,
       "evidence": {
-        "survivors": "arithmetic: Mult -> Add; arithmetic: Sub -> Add; constant: 1.5 -> 2.5; arithmetic: Mult -> Add; arithmetic: Mult -> Add"
+        "survivors": "arithmetic: Sub -> Add; arithmetic: Mult -> Add; arithmetic: Add -> Sub; constant: 0 -> 1; constant: 100 -> 101"
       }
     },
     {
@@ -232,9 +239,12 @@
       "safety_net_passed": true,
       "mutation": {
         "total": 12,
-        "killed": 12,
-        "score": 1.0,
-        "survivors": []
+        "killed": 11,
+        "score": 0.9167,
+        "survivors": [
+          "constant: 0 -> 1"
+        ],
+        "timed_out": 0
       },
       "verification_passed": true,
       "branch": null,
@@ -243,7 +253,7 @@
         "completion_tokens": 0,
         "total_tokens": 0
       },
-      "wall_time_s": 2.037,
+      "wall_time_s": 2.12,
       "evidence": {}
     },
     {
@@ -262,7 +272,8 @@
         "total": 6,
         "killed": 6,
         "score": 1.0,
-        "survivors": []
+        "survivors": [],
+        "timed_out": 0
       },
       "verification_passed": true,
       "branch": null,
@@ -271,7 +282,7 @@
         "completion_tokens": 0,
         "total_tokens": 0
       },
-      "wall_time_s": 1.162,
+      "wall_time_s": 1.211,
       "evidence": {}
     }
   ]

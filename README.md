@@ -46,7 +46,7 @@ On the bundled demo module, measured just now:
 ```
 $ relic refactor legacy_demo.py --provider mock --dry-run
   legacy_demo.py: applied (complexity 18 -> 14)
-  safety net: 10/12 mutants killed (83%)
+  safety net: 9/12 mutants killed (75%)
 ```
 
 A suite of `assert True` on the same file kills **0 of 12**. Both pass on the
@@ -58,9 +58,13 @@ original. Only one of them is a safety net.
 
 ```bash
 git clone https://github.com/rafeyy-sxk/relic-ai && cd relic-ai
-python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
+python3.12 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 .venv/bin/relic refactor legacy_demo.py --provider mock --dry-run
 ```
+
+3.11 works too. The version is named on purpose: `python3` on a stock macOS is
+3.9, and its pip fails with "File setup.py or setup.cfg not found", which sends
+you looking at packaging instead of at your interpreter.
 
 The `mock` provider is a deterministic offline engine: it builds
 characterization tests by executing the module and recording what came back,
@@ -93,7 +97,7 @@ To use a real model, copy `.env.example` to `.env` and add a key.
         │
         ▼
    ╔═══════════════════════════════════════════════════════╗
-   ║ GATE 2   plant 12 defects. do the tests CATCH them?   ║  ──► skip
+   ║ GATE 2   plant up to 12 defects. do they get CAUGHT?  ║  ──► skip
    ║          the suite has to be able to fail             ║
    ╚═══════════════════════════════════════════════════════╝
         │
@@ -117,9 +121,19 @@ To use a real model, copy `.env.example` to `.env` and add a key.
 ```
 
 **Nothing in your working tree is touched until all four have passed.** Every
-execution before that happens in a temporary sandbox on a copy. A file that
-fails any gate is left byte for byte as it was, with no branch created and
-nothing to clean up.
+execution before that happens on a copy, in a throwaway directory outside your
+repository. A file that fails any gate is left byte for byte as it was, with no
+branch created and nothing to clean up.
+
+**What that directory is, precisely, because it is the first thing worth
+checking.** A fresh `tempfile.mkdtemp()`, run in its own process group, under an
+environment built from an allowlist rather than inherited — no `GROQ_API_KEY`,
+no `ANTHROPIC_API_KEY`, nothing else you have exported — with `HOME` and
+`TMPDIR` pointed inside it and a timeout that kills the whole group.
+**It is not a security boundary.** The suite runs as you, on your machine; it
+can still open a socket and still write to an absolute path it names. So: a bad
+generation cannot dirty your tree, read your keys or outlive the run, and a
+deliberately hostile one is only as contained as any program you chose to run.
 
 A skip is a good outcome. It is the tool declining to make a change it cannot
 stand behind.
@@ -138,103 +152,123 @@ an operator would:
 | Guard | What it stops |
 |---|---|
 | Only scanner-ranked files, in rank order | Wandering into vendored code, migrations or tests |
-| `--max-files` | An unbounded run, in both cost and blast radius |
-| Refuses a repository with uncommitted changes, before starting | Its work being tangled up with yours |
+| `--max-files`, counted per run id and not per invocation | An unbounded run, in both cost and blast radius. Three resumes cannot spend the budget three times |
+| Refuses uncommitted tracked changes before starting | Its work being tangled up with yours |
+| Refuses to start on a branch an interrupted run left behind | Stacking this run's branches on somebody's orphan |
 | All four gates per file | A change that cannot be shown to be safe |
-| One branch per file, returns to your branch | A 40-file diff nobody can review |
-| `--dry-run` | Anything at all. Same verdicts, no writes |
+| One branch per file, and the checkout is restored on failure too | A 40-file diff nobody can review, and being stranded on a relic branch when a commit hook says no |
+| Never writes over a file it did not create | Destroying a hand-written `test_foo.py`, which for an uncommitted one is permanent |
+| `--dry-run` | Any write. Same verdicts, same evidence |
 | Ledger written after every file | Losing the reasoning when a run dies |
+| Exit code 1 if any file errored | A cron job reading a failed run as a success |
 
 ```bash
 relic watch . --dry-run              # decide everything, write nothing
 relic watch . --resume 20260914-1a2b # continue where a killed run stopped
 ```
 
-Every run writes `.relic/runs/<run-id>.json`: what it considered, what it did,
-what it refused, and the evidence for each — mutation score, complexity delta,
-test output, token spend. It is rewritten atomically after every file, so a run
-killed halfway leaves readable JSON rather than a truncated file, and `--resume`
-picks up from what is already recorded instead of paying for it twice.
+Every run writes `.relic/runs/<run-id>.json` and `.relic/logs/<run-id>.jsonl`:
+what it considered, what it did, what it refused, and the evidence for each. The
+ledger is rewritten atomically after every file, so a run killed halfway leaves
+readable JSON rather than a truncated file, and `--resume` picks up from what is
+already recorded instead of paying for it twice.
+
+**`--max-files` belongs to the run, not to the command.** Resuming a run capped
+at 5 does not grant it another 5; raising the flag on the resume is how you go
+further. A file that **errored** is the one exception to "already recorded": it
+is tried again, because a commit hook or a dropped connection is not a verdict,
+and skipping it forever while reporting a clean run is how a transient failure
+becomes permanent.
 
 ---
 
-Here is a real run, on a three-file repository, start to finish:
+Here is a real run, start to finish. `make demo-watch` builds the repository it
+runs on out of three files that ship in this one, so this whole block is
+reproducible from a clean clone with no key:
 
 ```
-$ relic watch . --provider mock --max-files 3
-  reports.py: applied (complexity 9 -> 6, branch relic/reports-20260914-152437)
-  shipping.py: applied (complexity 8 -> 7, branch relic/shipping-20260914-152439)
-  pricing.py: applied (complexity 8 -> 5, branch relic/pricing-20260914-152440)
+$ make demo-watch
+  readings.py: applied (complexity 17 -> 12, branch relic/readings-20260914-173843)
+  textutil.py: skipped, no complexity gain - complexity did not drop (13 -> 13); nothing worth a branch
+  billing.py: applied (complexity 11 -> 9, branch relic/billing-20260914-173846)
 
-run 20260914-152436-8eac56  provider mock (deterministic-rewrites)
+run 20260914-173841-fbb2c9  provider mock (deterministic-rewrites)
 considered 3 files, acted on 3
 
-    3  applied
+    2  applied
+    1  skipped, no complexity gain
 
   branches:
-    relic/reports-20260914-152437
-    relic/shipping-20260914-152439
-    relic/pricing-20260914-152440
+    relic/readings-20260914-173843
+    relic/billing-20260914-173846
 
   tokens: 0 (offline provider)
-  ledger: .relic/runs/20260914-152436-8eac56.json
+  ledger: /private/tmp/relic-demo-repo/.relic/runs/20260914-173841-fbb2c9.json
 
 $ git branch --list
 * main
-  relic/pricing-20260914-152440
-  relic/reports-20260914-152437
-  relic/shipping-20260914-152439
-
+  relic/billing-20260914-173846
+  relic/readings-20260914-173843
 $ git status --short
 ?? .relic/
 ```
 
-The only thing in `git status` is the run ledger. `main` is exactly where you
-left it; the three refactors are on their own branches. (The ledger path is
-printed in full by the tool and is shortened above.)
+Two applied, one refused. `main` is exactly where you left it, the two changes
+are on branches of their own, and the only thing in `git status` is the run
+record. The third file is the point of the whole design: its safety net was
+fine — it caught 6 of 6 planted defects — and the refactor still did not lower
+complexity, so there was nothing worth a branch and Relic said so.
 
-An excerpt of what landed on the `pricing` branch:
+What landed on the `readings` branch:
 
 ```diff
- def cheapest(prices):
-     if not prices:
+ def coldest(readings):
+     if not readings:
          return None
--    low = prices[0]
--    for p in prices:
--        if p < low:
--            low = p
-+    low = min(prices)
-     return low
+-    lowest = readings[0]
+-    for r in readings:
+-        if r < lowest:
+-            lowest = r
++    lowest = min(readings)
+     return lowest
 ```
 
-And the ledger entry for `reports.py`, which is what makes the run
-answerable afterwards:
+And its ledger entry, which is what makes the run answerable afterwards —
+copied out of the file the run above wrote, unedited:
 
 ```json
 {
-  "path": "reports.py",
+  "path": "/private/tmp/relic-demo-repo/readings.py",
   "outcome": "refactored",
-  "detail": "complexity 9 -> 6",
+  "detail": "complexity 17 -> 12",
   "provider": "mock",
   "model": "deterministic-rewrites",
-  "lines_before": 28,
-  "lines_after": 15,
-  "complexity_before": 9,
-  "complexity_after": 6,
-  "tests_generated": 15,
+  "lines_before": 45,
+  "lines_after": 27,
+  "complexity_before": 17,
+  "complexity_after": 12,
+  "tests_generated": 25,
   "safety_net_passed": true,
-  "mutation": { "total": 10, "killed": 9, "score": 0.9, "survivors": ["constant: 0 -> 1"] },
+  "mutation": {
+    "total": 12,
+    "killed": 11,
+    "score": 0.9167,
+    "survivors": ["constant: 0 -> 1"],
+    "timed_out": 0
+  },
   "verification_passed": true,
-  "branch": "relic/reports-20260914-152437",
+  "branch": "relic/readings-20260914-173843",
   "usage": { "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0 },
-  "wall_time_s": 1.799
+  "wall_time_s": 2.178,
+  "evidence": {}
 }
 ```
 
-The surviving mutant is named, not hidden. Nine of ten planted defects were
-caught; the tenth changed a constant in a branch the generated tests did not
-reach. That is the kind of thing worth knowing about a safety net, and it is
-recorded whether or not anyone looks.
+The surviving mutant is named, not hidden. Eleven of twelve planted defects
+were caught; the twelfth changed a constant in a branch the generated tests did
+not reach. `timed_out` is how many mutants hung rather than being judged, and
+those are left out of the score entirely — a mutant the suite never evaluated is
+not a mutant it killed.
 
 ---
 
@@ -244,13 +278,13 @@ recorded whether or not anyone looks.
 
 ```
 $ relic scan . --limit 5
-file              score  complexity  lines  tested
-----------------  -----  ----------  -----  ------
-rewrites.py       369.3         106    288     yes
-characterize.py   236.7          61    267     yes
-mutation.py       232.8          63    258     yes
-openai_compat.py  201.6          54    231     yes
-scorecard.py      194.9          50    284     yes
+file             score  complexity  worst block  lines  tested
+---------------  -----  ----------  -----------  -----  ------
+rewrites.py      369.3         106           15    288     yes
+scorecard.py     251.7          66           11    372     yes
+mutation.py      244.3          65           12    313     yes
+characterize.py  238.4          61           18    284     yes
+config.py        209.4          55           10    294     yes
 ```
 
 That is Relic ranking its own source, which is the honest way to show a
@@ -264,12 +298,27 @@ score = 3.0 × total cyclomatic complexity
       + 30  if nothing tests it yet
 ```
 
-**Complexity dominates** because branching is what a refactor can actually
-remove, and what a characterization test is most likely to notice a change in.
-**The worst single block is weighted separately** so that one 20-branch function
-outranks twenty trivial ones summing to the same total. **Untested files get a
-flat bonus** because that is where a generated safety net adds cover that did
-not exist.
+**Complexity dominates** because branching is what a refactor can remove and
+what a characterization test is most likely to notice a change in. **The worst
+single block is weighted separately** so one 20-branch function outranks twenty
+trivial ones summing to the same total. **Untested files get a flat bonus**
+because that is where a generated safety net adds cover that did not exist.
+
+`relic scan --why` prints the terms behind each score, and
+`--log-level DEBUG` prints what was rejected and why:
+
+```
+$ relic scan . --limit 1 --why
+file         score  complexity  worst block  lines  tested
+-----------  -----  ----------  -----------  -----  ------
+rewrites.py  369.3         106           15    288     yes
+
+rewrites.py
+    complexity 106
+    worst block 15
+    288 lines
+    already tested
+```
 
 Rejected with a stated reason: unparseable, no functions or classes, below the
 complexity floor, or longer than `max_file_lines` — a file that does not fit in
@@ -290,18 +339,19 @@ the right one, and doing something about it, is not.
 exactly what a live run would do — including every gate that would have stopped
 it — without writing anything.
 
-Run on 2026-09-14 against a live Groq account, plus the offline baseline:
+Run on 2026-09-14 against a live Groq account, plus the offline baseline. Every
+row below is from `evals/results/`, which is committed:
 
 ```
 $ relic scorecard --breakdown
 
 provider                     model  applied  success  net ok  mutation   cx  lines    time  tokens
 ----------  ----------------------  -------  -------  ------  --------  ---  -----  ------  ------
-groq              qwen/qwen3.8-27b      6/8      75%     75%      100%  -18     +0  530.1s   21001
-groq           openai/gpt-oss-120b      4/8      50%     62%       95%  -14   +156  113.2s   20925
-mock        deterministic-rewrites      2/8      25%    100%       71%   -7    -28   13.3s       0
-mock-naive          naive-rewrites      2/8      25%    100%       71%   -7    -28   13.5s       0
-groq            openai/gpt-oss-20b      0/8       0%      0%        0%   +0     +0  155.3s   19785
+groq           openai/gpt-oss-120b      6/8      75%     88%       94%  -23   +204  132.7s   24793
+groq              qwen/qwen3.8-27b      3/8      38%     38%      100%   -7    -18  441.9s   14930
+mock        deterministic-rewrites      2/8      25%    100%       69%   -7    -28   13.9s       0
+mock-naive          naive-rewrites      2/8      25%    100%       69%   -7    -28   13.9s       0
+groq            openai/gpt-oss-20b      1/8      12%     12%      100%   -1    +60  136.3s   22466
 
 success   share of corpus files that cleared all four gates
 net ok    share whose generated tests passed on the original file
@@ -311,30 +361,27 @@ tokens    0 means an offline provider, not a missing measurement
 
 provider                     model  applied  net failed  vacuous  behaviour  no gain  error
 ----------  ----------------------  -------  ----------  -------  ---------  -------  -----
-groq              qwen/qwen3.8-27b        6           1        0          0        0      1
-groq           openai/gpt-oss-120b        4           3        0          1        0      0
+groq           openai/gpt-oss-120b        6           1        0          1        0      0
+groq              qwen/qwen3.8-27b        3           1        0          0        0      4
 mock        deterministic-rewrites        2           0        5          0        1      0
 mock-naive          naive-rewrites        2           0        5          0        1      0
-groq            openai/gpt-oss-20b        0           3        0          0        0      5
+groq            openai/gpt-oss-20b        1           2        0          0        0      5
 ```
 
-Every row came from a run that actually happened; `evals/results/` holds the
-raw records, one per file, with the evidence behind each verdict.
-
-**The bottom row is the whole argument.** `gpt-oss-20b` spent **19,785 tokens
-and delivered nothing**. Not badly — nothing. It cost almost exactly what the
-model above it cost and produced zero usable changes, because it could not
-reliably emit a valid tool call:
+**The bottom row is the argument.** `gpt-oss-20b` spent **22,466 tokens and
+delivered one file out of eight**. It cost within 10% of the model at the top
+and produced a fourteenth of the result, because it could not reliably emit a
+valid tool call:
 
 ```
+400: Failed to parse tool call arguments as JSON     (3 files)
 400: Tool choice is required, but model did not call a tool
-400: Failed to parse tool call arguments as JSON
 413: Request too large for model `openai/gpt-oss-20b`
 ```
 
-Without measurement that model looks like a cheap, sensible default. It is on
-the same vendor, the same API and the same family as the model that scored 50%.
-Nothing short of running it would have told you.
+Without measurement that model looks like a cheap, sensible default. Same
+vendor, same API, same family as the model that scored 75%. Nothing short of
+running it would have told you.
 
 ### What the columns say that no single one of them does
 
@@ -342,122 +389,143 @@ Nothing short of running it would have told you.
 file.** The offline provider scores 100% for a structural reason: it *executes*
 the module and writes down what came back, so its assertions cannot disagree
 with reality. A hosted model *predicts* what the code will return, and it is
-often wrong — not about the code, about arithmetic. Real failures from this run:
+often wrong — not about the code, about arithmetic. Two real gate-1 failures
+from this run, copied out of `evals/results/`:
 
 ```
 logstats.py   assert logstats.count_errors(lines) == 3
-              E   AssertionError: assert 4 == 3
+  (120b)      E   AssertionError: assert 4 == 3
 
-billing.py    assert billing.line_total([-1, 2], [3, 4]) == -11
-              E   assert 5 == -11
-
-textutil.py   assert textutil.word_lengths(input_text) == expected
-              E   assert [12, 7, 5] == [12, 6, 5]
+billing.py    assert billing.invoice_total([1.99], [3], 10, 7.5) == pytest.approx(5.55335)
+  (qwen)      E   assert 5.775974999999999 == 5.55335 ± 5.6e-06
 ```
 
-None of those is a misunderstanding of the code. The second one is
-`-1 x 3 + 2 x 4`, which is 5, and the model wrote -11. The third is the length
-of a word, off by one. **Every one of those tests would have gone into the
-repository as the safety net.** Gate 1 caught all of them, which is exactly why
-gate 1 runs before anything else touches the file. (All three are in
-`evals/results/`, in the record for the model that produced them.)
+Neither is a misunderstanding of the code. They are arithmetic. **Both of those
+suites would have gone into the repository as the safety net.** Gate 1 caught
+them, which is exactly why gate 1 runs before anything else touches the file.
 
 **`mutation` is how strong the tests are when a model does get them right**, and
-the ordering reverses: the hosted models' suites catch 95–100% of planted
-defects against the offline generator's 71%, because they write tests about the
-branches that matter instead of sampling arguments mechanically.
+the ordering reverses: the hosted suites catch 94–100% of planted defects
+against the offline generator's 69%, because they write tests about the branches
+that matter instead of sampling arguments mechanically. **The offline baseline
+is more reliable and less thorough; the hosted models are more thorough and less
+reliable**, and neither column alone shows that.
 
-So: **the offline baseline is more reliable and less thorough; the hosted models
-are more thorough and less reliable.** Neither column alone shows that, and no
-amount of reading the output would have either.
+Nor is any one of them a verdict: `qwen` has the best mutation score on the
+board, 100%, and applied three files out of eight. The breakdown table is what
+tells you why.
 
 ### Caveats, because a number without one is worse than no number
 
-- **A single eval run is a sample, not a verdict.** Three runs of
-  `gpt-oss-120b` over this corpus scored 6/8, 3/8 and 4/8 on different days
-  with the same prompts and `temperature=0.1`. The committed row is the last
-  one. Run it again before betting anything on a gap this size — which costs
-  one command, and is the point of having the harness.
-- **`time` includes waiting on rate limits, not just model latency.** The Groq
-  account used here allows 8,000 tokens a minute and a corpus pass needs about
-  21,000, so most of `qwen`'s 530 seconds is Relic waiting where the server told
-  it to.
+- **A single eval run is a sample, not a verdict.** `qwen/qwen3.8-27b` scored
+  6/8 on an earlier run of this same corpus and 3/8 here. `gpt-oss-120b` has
+  scored 6/8, 4/8 and 3/8 on different days with the same prompts. Run it again
+  before betting anything on a gap this size — which costs one command, and is
+  the point of having the harness.
+- **`qwen`'s four errors are the account, not the model.** All four are
+  `429: Request too large`, which on this free tier means one request exceeded
+  the tokens-per-minute allowance outright; a retry cannot fix that and Relic
+  does not pretend it can. The 38% is a measurement of this model *on this
+  account*, and the honest reading of it is "not comparable to the row above
+  until it is re-run somewhere with a bigger allowance".
+- **`time` includes waiting on rate limits, not just model latency.** This
+  account allows 8,000 tokens a minute and a corpus pass needs about 25,000,
+  so most of `qwen`'s 442 seconds is Relic waiting exactly as long as the
+  server told it to.
 - **`mock` and `mock-naive` score identically.** The corpus file that separates
   them — the one with an accumulator that starts from a stored balance rather
   than zero — is stopped at gate 2 for both, before the difference can show. The
   difference is real and is proven in `tests/test_pipeline.py` and
   `tests/test_rewrites.py`; it just does not reach the scorecard here.
-- **`gpt-oss-20b`'s zero is the model, not the network.** Its failures were HTTP
-  400 and 413 from the server. An earlier `qwen` run scored 0/8 on local DNS
-  failures and was re-run rather than published, because a broken network is not
-  a model result.
 
 ### Retirement happens without anyone remembering to do it
 
 When a provider's success rate falls below `min_success_rate`, over at least
 `min_samples` files, Relic disables it in `relic.toml` itself and writes down
-why. On this corpus it retired its own offline baseline:
+why. Then, when a later eval clears the bar, it puts it back. **Both halves
+happened during the run above, on real data**, because the weakest model was
+measured first — `gpt-oss-20b` retired `groq`, and `gpt-oss-120b` brought it
+back two commands later:
+
+```
+$ relic scorecard --why groq
+
+groq is currently enabled.
+  model: openai/gpt-oss-120b
+
+  Recorded decisions, newest last:
+    2026-09-14  disabled  success_rate=0.125 threshold=0.6 samples=8
+      best model openai/gpt-oss-20b: 1 of 8 corpus files cleared every gate (12%), below the 60% threshold.
+    2026-09-14  re-enabled  success_rate=0.75 threshold=0.6 samples=8
+      best model openai/gpt-oss-120b: 6 of 8 corpus files cleared every gate (75%), at or above the 60% threshold.
+
+  To switch it off by hand: set enabled = false under [providers.groq].
+```
+
+It also retired its own offline baseline, the one that costs nothing and is
+therefore the easiest to leave in place out of politeness:
 
 ```toml
 [providers.mock]
 enabled = false
 model = "deterministic-rewrites"
-
-[[providers.mock.decisions]]
-date = "2026-09-14"
-action = "disabled"
-metric = "success_rate"
-value = 0.25
-threshold = 0.6
-samples = 8
-reason = "best model deterministic-rewrites: 2 of 8 corpus files cleared every gate (25%), below the 60% threshold."
+decisions = [
+    { date = "2026-09-14", action = "disabled", metric = "success_rate", value = 0.25, threshold = 0.6, samples = 8, reason = "best model deterministic-rewrites: 2 of 8 corpus files cleared every gate (25%), below the 60% threshold." },
+]
 ```
 
+**Disabled means a run stops choosing it.** That is the part that is usually
+missing, and it is the part worth checking first:
+
 ```
-$ relic scorecard --why mock
+$ relic providers
+provider       state  configured                   model
+----------  --------  ----------  ----------------------
+anthropic   disabled      no key         claude-sonnet-5
+groq         enabled         yes     openai/gpt-oss-120b
+mock        disabled         yes  deterministic-rewrites
+mock-naive  disabled         yes          naive-rewrites
+ollama      disabled         yes           qwen2.5-coder
+openai      disabled         yes             gpt-4o-mini
 
-mock is currently disabled.
-  model: deterministic-rewrites
+state       whether a run with no --provider picks it
+configured  whether Relic has what it needs to build the call. It does
+            not contact the provider, so a local server that is not
+            running still reads yes
 
-  Recorded decisions, newest last:
-    2026-09-14  disabled  success_rate=0.25 threshold=0.6 samples=8
-      best model deterministic-rewrites: 2 of 8 corpus files cleared every gate (25%), below the 60% threshold.
-
-  To put it back: set enabled = true under [providers.mock].
-  Relic re-enables it on its own if it clears the bar on a later eval.
+a run with no --provider uses: groq
 ```
 
-**It reverses itself on the same evidence**, which that last line is promising.
-Disabling only would be a ratchet: a model that improves, or one switched off
-after a bad run, would stay off until a person happened to notice. A provider
-Relic disabled is switched back on when a later eval clears the bar, with the
-reversal appended in the same form. That path is covered by
-`tests/test_scorecard.py::test_a_recovered_provider_is_switched_back_on`; it is
-not shown here as a transcript because no committed eval result produces one,
-and a transcript you cannot reproduce is worse than none.
+(That is the table on a machine with `GROQ_API_KEY` set. Without one, `groq`
+reads `no key` and a plain run refuses rather than silently falling back.)
 
-Four rules keep the whole thing from being reckless:
+Five rules keep the whole thing from being reckless:
 
 1. **Relic only reverses its own decisions.** A provider with `enabled = false`
    and no decision record was switched off by a person, deliberately, and is
-   never switched back on automatically.
+   never switched back on automatically — and is never re-measured either.
 2. **A provider is judged on its best model**, so one weak model does not retire
-   a working adapter. `gpt-oss-20b` scoring zero does not take `groq` down with
-   it, and that is why `groq` stays enabled at 75% on `qwen`.
-3. **Nothing under `min_samples` is judged at all**, so a short run cannot
-   retire a model on two files.
-4. **Nothing is deleted and nothing is hidden.** The decision, its evidence and
-   the line that reverses it are all in the file, and `relic.toml` says in its
-   own header that Relic rewrites it and that comments are lost on that write.
+   a working adapter. That is why `groq` came back on `gpt-oss-120b` rather
+   than staying retired on `gpt-oss-20b`'s 12%.
+3. **Nothing under `min_samples` is judged at all**, in either direction. A
+   short run cannot retire a model on two files, and — the half that is easier
+   to get wrong — a two-file smoke run cannot *rescue* a model that just failed
+   the full corpus, because the sample floor is applied before the best model is
+   picked rather than to the winner afterwards.
+4. **The model that earned the verdict becomes the configured one.** Measuring
+   that one model is better and then sending every run through the other one is
+   a report, not a decision. A model with no eval record of its own is left
+   alone: an unmeasured pin is not evidence, so it is not overruled.
+5. **Nothing is deleted and nothing is hidden.** Every decision stays in the
+   file with its evidence, a rewrite keeps every key it found including the ones
+   this version does not understand, and `relic.toml` says in its own header
+   that comments are the one thing a machine write cannot preserve.
 
-Two more things worth knowing:
-
-- **It retired its own default.** The offline provider is held to the same bar
-  as everything else and does not clear it on this corpus. A tool that only ever
-  retires other people's choices is not measuring anything.
-- **Disabled means "not picked by default", not "unavailable".** `relic refactor
-  --provider mock` still works, which is why the keyless quickstart above still
-  works.
+**Disabled means "not picked by default", not "unavailable".** `relic refactor
+--provider mock` still works, which is why the keyless quickstart above still
+works, and a retired provider is re-measured on every later eval so it can earn
+its way back without anyone remembering to type its name. A tool that only ever
+retires other people's choices is not measuring anything.
 
 ---
 
@@ -471,11 +539,25 @@ Two more things worth knowing:
 | **Open-weight via Ollama** | the same class of model, local, no key, no egress | none | `providers/ollama.py` |
 | **Offline** | deterministic, no key, no network — the baseline everything is scored against | none | `providers/mock.py` |
 
-Four adapters plus the offline one, each unit-tested against faked HTTP so the
-request asserted on is the one that would really be sent. **Every number in this
-README came from a provider that actually ran**, and the scorecard names which
-model produced it. The Claude, OpenAI and Ollama adapters ship and are tested;
-they have not been scored here, and the scorecard shows only what was measured.
+Every one is unit-tested against faked HTTP **at the host it would really
+call** — `api.groq.com`, `api.openai.com`, `localhost:11434`,
+`api.anthropic.com` — asserting the URL, the auth header, the key environment
+variable and the payload, so a wrong base URL or a mistyped key variable fails a
+test rather than shipping. Six such defects were planted to check that; each one
+failed a named test.
+
+**Every number in this README came from a provider that actually ran**, and the
+scorecard names which model produced it. The Claude, OpenAI and Ollama adapters
+ship and are tested; they have not been scored here.
+
+**"OpenAI-compatible" is not one API, and the differences are silent.** Claude's
+Messages API marks `temperature`, `top_p` and `top_k` deprecated and rejects
+them with an HTTP 400 on models after Opus 4.6, so Relic sends none of them —
+sending `temperature: 0.1`, which is its own default, is enough to lose every
+file. Ollama's compatibility layer lists `tool_choice` as unsupported and reads
+the cap from `max_tokens`, and ignores both of the fields OpenAI and Groq want,
+so Relic sends what Ollama documents and says in the error that nothing could
+have forced the call. Both read from the vendors' own docs on 2026-09-14.
 
 **Results come back as tool-call arguments, not prose.** Each task declares a
 JSON schema and the model is required to call it (`tool_choice: required`). The
@@ -487,7 +569,10 @@ written to a source file.
 
 Rate limits are handled by reading the server, not guessing: `Retry-After` and
 the `x-ratelimit-reset-*` headers are honoured, in both plain seconds and the
-`39.667s` / `25m55.199s` form, capped at one window.
+`39.667s` / `25m55.199s` form, capped at one window. That lives in
+`providers/http.py` and both transports use it — it used to live inside the
+OpenAI-compatible adapter, so on Claude the first 429 lost the file and the
+tokens already spent on it.
 
 ### Adding a model is one file and one config line
 
@@ -509,43 +594,20 @@ def build_together(config: ProviderConfig) -> Provider:
     )
 ```
 
-```toml
-# relic.toml
-[providers.together]
-enabled = true
-model = "some-model-id"
-```
-
-That is the whole change. The registry imports every module in the package on
-first use, so there is no central list to keep in sync and no import to
-remember. Then:
-
-```bash
-relic eval --provider together    # same corpus, same numbers, same table
-```
+Add `[providers.together]` to `relic.toml` and that is the whole change: the
+registry imports every module in the package on first use, so there is no
+central list to keep in sync. Then `relic eval --provider together` puts it on
+the same table as everything else.
 
 A model with a different wire format needs a class instead of four lines —
-`providers/anthropic.py` is that case, at 130 lines.
+`providers/anthropic.py` is that case, at 138 lines, and it still shares the
+retrying and rate-limit handling with everything else.
 
 **Model ids go stale.** Every id in `.env.example` is a snapshot, and a vendor's
 public documentation is not a promise about your account: the Groq docs list
-`llama-3.3-70b-versatile`, and the account used for the numbers below could not
-serve it. `relic providers` prints what Relic actually resolved, so that is
-visible before a run rather than inside one:
-
-```
-$ relic providers
-provider     state     status    model
-  anthropic    disabled  no key   claude-sonnet-5
-  groq         enabled   ready    openai/gpt-oss-120b
-  mock         disabled  ready    deterministic-rewrites
-  mock-naive   disabled  ready    naive-rewrites
-  ollama       disabled  ready    qwen2.5-coder
-  openai       disabled  no key   gpt-4o-mini
-```
-
-(`mock` reads `disabled` because the scorecard below retired it. `state` is
-whether a run picks it by default; `status` is whether it could run at all.)
+`llama-3.3-70b-versatile`, and the account used for the numbers above could not
+serve it. `relic providers`, shown in the previous section, prints what Relic
+actually resolved, so that is visible before a run rather than inside one.
 
 ---
 
@@ -556,14 +618,23 @@ known.
 
 - **Python only**, one file at a time. It will not restructure how modules fit
   together, and it does not follow imports.
-- **The tests pin today's behaviour, bugs included.** That is the point — the
-  job is to change the shape of the code without changing what it does — but it
-  means the generated suite is a safety net, not a quality check. If the
-  original returns `None` on an empty list, the tests will require that forever.
-- **Mutation score is a sample, not a proof.** Twelve single-site defects across
-  five operators is evidence that a suite can fail. It is not a guarantee that
-  it catches every possible change, and the default 70% threshold is a judgement
-  call, not a theorem.
+- **The tests pin today's behaviour, bugs included.** That is the point, but it
+  means the suite is a safety net, not a quality check: if the original returns
+  `None` on an empty list, the tests will require that forever.
+- **Mutation score is a sample, not a proof, and a small one.** Up to twelve
+  single-site defects across five operators is evidence that a suite can fail.
+  It is not a guarantee that it catches every possible change, and the default
+  70% threshold is a judgement call, not a theorem. The budget is spread across
+  the file rather than spent on the top of it, but twelve defects still cannot
+  reach every function: on this repository's own highest-ranked file they land
+  in 7 of 13 top-level symbols. A high score means the suite is able to fail,
+  not that it would catch anything you could do to the file.
+- **The generated suite loads its module by file path**, which is what lets it
+  be collected where it is committed, inside a package as well as beside a loose
+  file. A module that uses relative imports will not load that way, and the
+  offline provider cannot execute one either.
+- **The sandbox is containment, not a security boundary.** Stated in full in
+  the pipeline section above, because it is worth reading before the rest.
 - **The offline provider executes the target module** in a separate interpreter
   to observe its behaviour. Do not point it at code with import-time side
   effects.
@@ -572,12 +643,16 @@ known.
   their own formatting.
 - **High-branching files are often skipped**, because a generated suite around
   them rarely clears the mutation threshold. That is the guard working, and it
-  means Relic is most useful on the middle of the distribution rather than the
-  worst file in the repo.
+  means Relic is most useful on the middle of the distribution.
 - **Nothing is ever pushed or merged.** Relic opens branches and stops. It has
   no path into your default branch, on purpose.
 - **Cost is unbounded per file but bounded per run.** `--max-files` is the only
-  brake; there is no token budget.
+  brake and it belongs to the run id, not to the command; there is no token
+  budget.
+- **`relic eval` also re-measures the providers it retired**, which is what
+  makes the automatic re-enable reachable and what makes each eval a little
+  more expensive than the enabled list suggests. A provider a *person*
+  disabled is not re-measured.
 
 ---
 
@@ -585,33 +660,30 @@ known.
 
 ```bash
 make install     # venv + dev extras
-make check       # ruff · ruff format --check · mypy --strict · pytest --cov (floor 80%)
+make check       # ruff · ruff format --check · mypy --strict (src AND tests) · pytest --cov
 make demo        # offline run on legacy_demo.py
-make eval        # score every enabled provider
+make demo-watch  # offline unattended run on a throwaway repo, branches and all
+make eval        # score every enabled provider, and re-measure the retired ones
 make scorecard   # print the table
 ```
 
-CI runs the same checks on Python 3.11 and 3.12, plus an end-to-end run of the
-packaged CLI from a clean install with every provider key blanked, which proves
-the offline path really needs nothing.
+CI runs those same checks on Python 3.11 and 3.12, plus two end-to-end runs of
+the packaged CLI with every provider key blanked: one that decides and writes
+nothing, and one that actually branches, commits and checks the checkout came
+back. `--dry-run` never reaches the code that writes, which is where the
+expensive mistakes are.
 
 ```
 src/relic/
   scanner.py       rank candidates, and say why            mutation.py    plant defects, check the suite catches them
-  analysis.py      complexity, size, existing tests        sandbox.py     run generated code where it cannot do harm
+  analysis.py      complexity, size, existing tests        sandbox.py     run generated code with no keys and no way home
   pipeline.py      the four gates                          apply.py       write the result, one branch per file
   watcher.py       unattended runs                         ledger.py      the resumable record
-  evaluator.py     score a provider over the corpus        scorecard.py   compare, and retire the weak
+  evaluator.py     score a provider over the corpus        scorecard.py   compare, retire the weak, adopt the best
   characterize.py  offline test synthesis                  rewrites.py    offline AST refactors
   providers/       one file per model                      prompts.py     task prompts and tool schemas
+  providers/http.py  retries and rate limits, shared by every hosted adapter
 ```
-
-## See also
-
-**print-ready-agent** *(link to follow)* — the same
-build-an-agent-and-measure-it idea in **Go**, with a **TypeScript** client, a
-**GraphQL** API, **Postgres** for state, deployed on **Cloud Run**. Relic is
-Python and stays Python; that repo is the Go and TypeScript half.
 
 ## Docs
 

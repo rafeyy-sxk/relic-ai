@@ -35,8 +35,10 @@ Before trusting the tests it wrote, Relic breaks the code on purpose.
 
 It takes the original code and makes a small, deliberate mistake in it: a
 "greater than" becomes a "less than", a number changes by one, a "plus" becomes
-a "minus". It does this twelve times, one mistake at a time, and each time it
-runs the new tests against the broken version.
+a "minus". It does this up to twelve times, one mistake at a time, spread down
+the file rather than bunched at the top, and each time it runs the new tests
+against the broken version. Twelve is a cap: a small file has fewer places to
+break, and the report always says how many were actually planted.
 
 Good tests notice. They fail, because the code no longer does what it did.
 
@@ -66,8 +68,32 @@ left exactly as it was.
   attempt leaves nothing behind to clean up.
 - It never works on a codebase with unsaved changes in it, so its work can
   never be confused with yours.
-- It stops after a set number of files per run.
+- **It never writes over a file somebody else wrote.** If there are already
+  tests sitting next to the file, it puts its own alongside them under a
+  different name, or refuses the file and says why. It cannot overwrite work
+  you have not saved anywhere.
+- **If anything goes wrong while it is writing, it puts your project back the
+  way it found it** — the branch you were on, the files you had — and reports a
+  failure rather than a success.
+- It stops after a set number of files per run, and that limit belongs to the
+  run. Picking a stopped run back up does not give it a fresh allowance.
 - It never sends anything anywhere. It proposes; a person merges.
+
+## Is it safe to let it run code an AI wrote?
+
+That is the right question, and the honest answer has two halves.
+
+The tests it writes are run in a scratch folder outside your project, with your
+API keys removed from the environment it can see, with its idea of "my home
+folder" pointed at that scratch folder, and with a stopwatch that kills it and
+anything it started. So a bad batch of generated tests cannot dirty your
+project, cannot read your keys, and cannot leave something running afterwards.
+
+**It is not a locked room.** The code runs as you, on your computer, and a
+program written specifically to escape could reach the internet or write to a
+path it names directly. Nothing short of a container or a virtual machine
+changes that, and Relic does not pretend otherwise. Point it at code you would
+be willing to run.
 
 ## How to read a scorecard
 
@@ -81,18 +107,26 @@ managed:
 ```
 provider                     model  applied  success  net ok  mutation   cx  lines    time  tokens
 ----------  ----------------------  -------  -------  ------  --------  ---  -----  ------  ------
-groq              qwen/qwen3.8-27b      6/8      75%     75%      100%  -18     +0  530.1s   21001
-groq           openai/gpt-oss-120b      4/8      50%     62%       95%  -14   +156  113.2s   20925
-mock        deterministic-rewrites      2/8      25%    100%       71%   -7    -28   13.3s       0
-mock-naive          naive-rewrites      2/8      25%    100%       71%   -7    -28   13.5s       0
-groq            openai/gpt-oss-20b      0/8       0%      0%        0%   +0     +0  155.3s   19785
+groq           openai/gpt-oss-120b      6/8      75%     88%       94%  -23   +204  132.7s   24793
+groq              qwen/qwen3.8-27b      3/8      38%     38%      100%   -7    -18  441.9s   14930
+mock        deterministic-rewrites      2/8      25%    100%       69%   -7    -28   13.9s       0
+mock-naive          naive-rewrites      2/8      25%    100%       69%   -7    -28   13.9s       0
+groq            openai/gpt-oss-20b      1/8      12%     12%      100%   -1    +60  136.3s   22466
 ```
 
 Those are real numbers from a real run on 2026-09-14. **Look at the last row.**
-That model spent almost exactly as much as the one above it and produced
-nothing usable at all. It is from the same company, on the same service, in the
-same family as the model that managed half. Nothing except running it would
-have told you that.
+That model spent within a tenth of what the top one spent and finished one file
+out of eight. It is from the same company, on the same service, in the same
+family as the model at the top. Nothing except running it would have told you
+that.
+
+**And look at the second row before you trust any single number.** That model
+has the best score in the "mutation" column and finished three files out of
+eight — four of its attempts failed because a single request was larger than
+this account is allowed to send in a minute. That is a limit on the account, not
+a fact about the model, and the honest reading is "not comparable to the top row
+until it is run somewhere with a bigger allowance". The same model scored 6 out
+of 8 on an earlier run. One measurement is a sample, not a verdict.
 
 - **applied** — how many of the eight files it got all the way through.
 - **success** — the same thing as a percentage. This is the headline number.
@@ -122,23 +156,43 @@ was based on.
 It works the other way too. A model that gets better, or one switched off after
 a bad afternoon, is switched back on when it clears the line again. Otherwise
 the first bad result would be permanent, which is not measurement, it is a
-grudge.
+grudge. For that to be possible it has to keep measuring the models it switched
+off, so it does — they are re-run alongside the ones in use.
+
+**And a switched-off model is genuinely not used.** That sounds obvious and it
+is the part that is usually missing: it is easy to write the decision into a
+file and carry on sending every job to the same model anyway. A run that is not
+told which model to use picks from the ones still switched on. You can still
+name a switched-off one by hand, which is how the free offline mode keeps
+working after it is retired for being the weakest.
+
+There is a third thing it does with the same numbers. If one model scores
+better than the one currently set as the default, and both have been measured,
+it makes the better one the default and writes the comparison down. Measuring
+which model is better and then continuing to use the worse one is a report, not
+a decision.
 
 Anyone can ask for the reasoning:
 
 ```
-$ relic scorecard --why mock
+$ relic scorecard --why groq
 
-mock is currently disabled.
-  model: deterministic-rewrites
+groq is currently enabled.
+  model: openai/gpt-oss-120b
 
   Recorded decisions, newest last:
-    2026-09-14  disabled  success_rate=0.25 threshold=0.6 samples=8
-      best model deterministic-rewrites: 2 of 8 corpus files cleared every gate (25%), below the 60% threshold.
+    2026-09-14  disabled  success_rate=0.125 threshold=0.6 samples=8
+      best model openai/gpt-oss-20b: 1 of 8 corpus files cleared every gate (12%), below the 60% threshold.
+    2026-09-14  re-enabled  success_rate=0.75 threshold=0.6 samples=8
+      best model openai/gpt-oss-120b: 6 of 8 corpus files cleared every gate (75%), at or above the 60% threshold.
 
-  To put it back: set enabled = true under [providers.mock].
-  Relic re-enables it on its own if it clears the bar on a later eval.
+  To switch it off by hand: set enabled = false under [providers.groq].
 ```
+
+Both of those happened on real numbers during the run in the table above,
+because the weakest model was measured first. It switched the service off, then
+switched it back on two commands later when a better model from the same service
+cleared the line.
 
 Nothing is deleted and nothing is hidden. Every decision stays in the file, in
 order, and any of them can be overridden by hand in one line.
@@ -160,6 +214,9 @@ used, that decision stands until they say otherwise.
   it does — but it means these tests are a safety net, not a quality check.
 - A file with a lot of branching may be skipped because the safety net around
   it could not be made strong enough. That is the tool working, not failing.
+- Twelve deliberate mistakes cannot touch every line of a large file. A good
+  score means the tests are capable of catching a change, not that they would
+  catch every possible one.
 
 ## What a person still has to do
 

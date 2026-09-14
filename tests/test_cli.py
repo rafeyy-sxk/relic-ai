@@ -8,7 +8,8 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from relic.cli import app
+from relic.cli import _entry, app
+from relic.config import Config, ProviderConfig
 
 runner = CliRunner()
 
@@ -278,3 +279,64 @@ def test_eval_with_only_unconfigured_providers_points_at_the_offline_one(
     assert result.exit_code == 1
     assert "skipped, not configured" in result.stdout
     assert "relic eval --provider mock" in result.stderr
+
+
+def test_eval_re_measures_a_provider_relic_retired(workspace: Path) -> None:
+    """Otherwise the re-enable it advertises can never fire on its own.
+
+    A disabled provider was excluded from every default eval, so its stored
+    record could not improve, so the one line `--why` prints about reversing
+    itself needed a human to type the provider's name.
+    """
+    config = workspace / "relic.toml"
+    config.write_text(
+        config.read_text().replace(
+            "[providers.mock]\nenabled = true",
+            "[providers.mock]\nenabled = false\n"
+            "[[providers.mock.decisions]]\n"
+            'date = "2026-09-01"\naction = "disabled"\nmetric = "success_rate"\n'
+            'value = 0.0\nthreshold = 0.6\nsamples = 2\nreason = "an earlier run"\n',
+        ),
+        encoding="utf-8",
+    )
+
+    result = runner.invoke(app, ["eval"])
+
+    assert "retired, re-measuring" in result.stdout
+    assert "mock" in result.stdout
+
+
+def test_eval_does_not_re_measure_a_provider_a_person_disabled(workspace: Path) -> None:
+    """Relic reverses its own decisions, not anyone else's. Control for the above."""
+    config = workspace / "relic.toml"
+    config.write_text(
+        config.read_text().replace(
+            "[providers.mock]\nenabled = true", "[providers.mock]\nenabled = false"
+        ),
+        encoding="utf-8",
+    )
+
+    result = runner.invoke(app, ["eval"])
+
+    assert result.exit_code == 1
+    assert "No providers are enabled" in result.output
+
+
+def test_a_model_override_is_scoped_to_the_run_that_asked_for_it() -> None:
+    """`relic eval` saves the config whenever a decision fires.
+
+    The override used to be written into `config.providers` before that, so a
+    one-off `-m some-model` became the committed default for the provider as a
+    side effect of an unrelated disable. Adopting a model BECAUSE it measured
+    better is a different thing, and is tested in test_scorecard.py.
+    """
+    config = Config(
+        path=Path("relic.toml"),
+        providers={"groq": ProviderConfig(name="groq", model="the-pinned-one")},
+    )
+
+    for_this_run = _entry(config, "groq", "a-one-off")
+
+    assert for_this_run.model == "a-one-off"
+    assert config.provider("groq").model == "the-pinned-one", "the file keeps its own answer"
+    assert _entry(config, "groq", "").model == "the-pinned-one"

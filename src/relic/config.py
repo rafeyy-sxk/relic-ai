@@ -135,6 +135,10 @@ class Config:
             if p.decisions:
                 entry["decisions"] = [dict(d) for d in p.decisions]
             providers[name] = _keeping_unknowns(entry, raw_providers.get(name))
+        # A provider table this version could not parse — a list where a table
+        # belongs, say — is still the operator's text, and dropping it silently
+        # is the same defect as dropping a key.
+        providers = _keeping_unknowns(providers, raw_providers)
         known: dict[str, Any] = {
             "run": {
                 "max_files": self.run.max_files,

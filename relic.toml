@@ -34,34 +34,18 @@ require_complexity_drop = true
 [eval]
 corpus_dir = "evals/corpus"
 results_dir = "evals/results"
-min_success_rate = 0.6
+min_success_rate = 0.7
 min_samples = 4
-
-[providers.anthropic]
-enabled = false
-
-[providers.groq]
-enabled = true
-model = "openai/gpt-oss-120b"
-
-[providers.mock]
-enabled = false
-model = "deterministic-rewrites"
-
-[[providers.mock.decisions]]
-date = "2026-09-14"
-action = "disabled"
-metric = "success_rate"
-value = 0.25
-threshold = 0.6
-samples = 8
-reason = "best model deterministic-rewrites: 2 of 8 corpus files cleared every gate (25%), below the 60% threshold."
-
-[providers.mock-naive]
-enabled = false
-
-[providers.ollama]
-enabled = false
 
 [providers.openai]
 enabled = false
+model = "gpt-3.5-turbo"
+
+[[providers.openai.decisions]]
+date = "2026-09-14"
+action = "disabled"
+metric = "success_rate"
+value = 0.4
+threshold = 0.7
+samples = 10
+reason = "best model gpt-3.5-turbo: 4 of 10 corpus files cleared every gate (40%), below the 70% threshold."
