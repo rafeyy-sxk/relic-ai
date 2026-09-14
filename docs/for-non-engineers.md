@@ -79,9 +79,20 @@ So Relic gives every model the same eight sample files and prints what each one
 managed:
 
 ```
-provider  model                   applied  success  net ok  mutation   cx  tokens
-mock      deterministic-rewrites      2/8      25%    100%       71%   -7       0
+provider                     model  applied  success  net ok  mutation   cx  lines    time  tokens
+----------  ----------------------  -------  -------  ------  --------  ---  -----  ------  ------
+groq              qwen/qwen3.8-27b      6/8      75%     75%      100%  -18     +0  530.1s   21001
+groq           openai/gpt-oss-120b      4/8      50%     62%       95%  -14   +156  113.2s   20925
+mock        deterministic-rewrites      2/8      25%    100%       71%   -7    -28   13.3s       0
+mock-naive          naive-rewrites      2/8      25%    100%       71%   -7    -28   13.5s       0
+groq            openai/gpt-oss-20b      0/8       0%      0%        0%   +0     +0  155.3s   19785
 ```
+
+Those are real numbers from a real run on 2026-09-14. **Look at the last row.**
+That model spent almost exactly as much as the one above it and produced
+nothing usable at all. It is from the same company, on the same service, in the
+same family as the model that managed half. Nothing except running it would
+have told you that.
 
 - **applied** — how many of the eight files it got all the way through.
 - **success** — the same thing as a percentage. This is the headline number.
@@ -108,22 +119,33 @@ for the number to mean something, Relic switches it off itself and writes down
 why: the date, the measurement, the line it fell below, and how many files that
 was based on.
 
+It works the other way too. A model that gets better, or one switched off after
+a bad afternoon, is switched back on when it clears the line again. Otherwise
+the first bad result would be permanent, which is not measurement, it is a
+grudge.
+
 Anyone can ask for the reasoning:
 
 ```
-$ relic scorecard --why some-model
+$ relic scorecard --why mock
 
-some-model is currently disabled.
+mock is currently disabled.
+  model: deterministic-rewrites
 
   Recorded decisions, newest last:
     2026-09-14  disabled  success_rate=0.25 threshold=0.6 samples=8
-      1 of 8 corpus files cleared every gate (25%), below the 60% threshold.
+      best model deterministic-rewrites: 2 of 8 corpus files cleared every gate (25%), below the 60% threshold.
 
-  To put it back: set enabled = true under [providers.some-model].
+  To put it back: set enabled = true under [providers.mock].
+  Relic re-enables it on its own if it clears the bar on a later eval.
 ```
 
-Nothing is deleted and nothing is hidden. The decision is written down, it can
-be argued with, and it can be undone in one line.
+Nothing is deleted and nothing is hidden. Every decision stays in the file, in
+order, and any of them can be overridden by hand in one line.
+
+**One thing it will never do: switch a model back on that a person turned off.**
+It only reverses its own decisions. If someone decided a model should not be
+used, that decision stands until they say otherwise.
 
 ## The honest limits
 

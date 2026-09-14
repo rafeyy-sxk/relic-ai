@@ -1,0 +1,278 @@
+{
+  "version": 1,
+  "provider": "mock",
+  "model": "deterministic-rewrites",
+  "run_at": "2026-09-14T15:03:13.929224+00:00",
+  "corpus": "evals/corpus",
+  "corpus_files": 8,
+  "wall_time_s": 13.304,
+  "usage": {
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "total_tokens": 0
+  },
+  "results": [
+    {
+      "path": "evals/corpus/billing.py",
+      "outcome": "refactored",
+      "detail": "dry run: would apply (11 -> 9)",
+      "provider": "mock",
+      "model": "deterministic-rewrites",
+      "lines_before": 36,
+      "lines_after": 26,
+      "complexity_before": 11,
+      "complexity_after": 9,
+      "tests_generated": 25,
+      "safety_net_passed": true,
+      "mutation": {
+        "total": 12,
+        "killed": 11,
+        "score": 0.9167,
+        "survivors": [
+          "constant: 0 -> 1"
+        ]
+      },
+      "verification_passed": true,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0
+      },
+      "wall_time_s": 2.044,
+      "evidence": {}
+    },
+    {
+      "path": "evals/corpus/gradebook.py",
+      "outcome": "skipped_vacuous_tests",
+      "detail": "generated tests caught too little: 8/12 mutants killed (67%), below min_mutation_score=70%",
+      "provider": "mock",
+      "model": "deterministic-rewrites",
+      "lines_before": 43,
+      "lines_after": 0,
+      "complexity_before": 18,
+      "complexity_after": 0,
+      "tests_generated": 25,
+      "safety_net_passed": true,
+      "mutation": {
+        "total": 12,
+        "killed": 8,
+        "score": 0.6667,
+        "survivors": [
+          "constant: 0 -> 1",
+          "constant: 0 -> 1",
+          "constant: 0 -> 1",
+          "constant: 90 -> 91"
+        ]
+      },
+      "verification_passed": false,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0
+      },
+      "wall_time_s": 1.895,
+      "evidence": {
+        "survivors": "constant: 0 -> 1; constant: 0 -> 1; constant: 0 -> 1; constant: 90 -> 91"
+      }
+    },
+    {
+      "path": "evals/corpus/inventory.py",
+      "outcome": "skipped_vacuous_tests",
+      "detail": "generated tests caught too little: 5/8 mutants killed (62%), below min_mutation_score=70%",
+      "provider": "mock",
+      "model": "deterministic-rewrites",
+      "lines_before": 37,
+      "lines_after": 0,
+      "complexity_before": 15,
+      "complexity_after": 0,
+      "tests_generated": 25,
+      "safety_net_passed": true,
+      "mutation": {
+        "total": 8,
+        "killed": 5,
+        "score": 0.625,
+        "survivors": [
+          "constant: 5 -> 6",
+          "constant: 0 -> 1",
+          "constant: 0 -> 1"
+        ]
+      },
+      "verification_passed": false,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0
+      },
+      "wall_time_s": 1.322,
+      "evidence": {
+        "survivors": "constant: 5 -> 6; constant: 0 -> 1; constant: 0 -> 1"
+      }
+    },
+    {
+      "path": "evals/corpus/logstats.py",
+      "outcome": "skipped_vacuous_tests",
+      "detail": "generated tests caught too little: 2/8 mutants killed (25%), below min_mutation_score=70%",
+      "provider": "mock",
+      "model": "deterministic-rewrites",
+      "lines_before": 36,
+      "lines_after": 0,
+      "complexity_before": 12,
+      "complexity_after": 0,
+      "tests_generated": 20,
+      "safety_net_passed": true,
+      "mutation": {
+        "total": 8,
+        "killed": 2,
+        "score": 0.25,
+        "survivors": [
+          "comparison: Gt -> LtE",
+          "arithmetic: Add -> Sub",
+          "constant: 0 -> 1",
+          "arithmetic: Add -> Sub",
+          "constant: 1 -> 2"
+        ]
+      },
+      "verification_passed": false,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0
+      },
+      "wall_time_s": 1.202,
+      "evidence": {
+        "survivors": "comparison: Gt -> LtE; arithmetic: Add -> Sub; constant: 0 -> 1; arithmetic: Add -> Sub; constant: 1 -> 2"
+      }
+    },
+    {
+      "path": "evals/corpus/orders.py",
+      "outcome": "skipped_vacuous_tests",
+      "detail": "generated tests caught too little: 8/12 mutants killed (67%), below min_mutation_score=70%",
+      "provider": "mock",
+      "model": "deterministic-rewrites",
+      "lines_before": 41,
+      "lines_after": 0,
+      "complexity_before": 14,
+      "complexity_after": 0,
+      "tests_generated": 20,
+      "safety_net_passed": true,
+      "mutation": {
+        "total": 12,
+        "killed": 8,
+        "score": 0.6667,
+        "survivors": [
+          "constant: 5 -> 6",
+          "comparison: Gt -> LtE",
+          "constant: 5 -> 6",
+          "comparison: Gt -> LtE"
+        ]
+      },
+      "verification_passed": false,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0
+      },
+      "wall_time_s": 1.813,
+      "evidence": {
+        "survivors": "constant: 5 -> 6; comparison: Gt -> LtE; constant: 5 -> 6; comparison: Gt -> LtE"
+      }
+    },
+    {
+      "path": "evals/corpus/payroll.py",
+      "outcome": "skipped_vacuous_tests",
+      "detail": "generated tests caught too little: 7/12 mutants killed (58%), below min_mutation_score=70%",
+      "provider": "mock",
+      "model": "deterministic-rewrites",
+      "lines_before": 45,
+      "lines_after": 0,
+      "complexity_before": 14,
+      "complexity_after": 0,
+      "tests_generated": 25,
+      "safety_net_passed": true,
+      "mutation": {
+        "total": 12,
+        "killed": 7,
+        "score": 0.5833,
+        "survivors": [
+          "arithmetic: Mult -> Add",
+          "arithmetic: Sub -> Add",
+          "constant: 1.5 -> 2.5",
+          "arithmetic: Mult -> Add",
+          "arithmetic: Mult -> Add"
+        ]
+      },
+      "verification_passed": false,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0
+      },
+      "wall_time_s": 1.83,
+      "evidence": {
+        "survivors": "arithmetic: Mult -> Add; arithmetic: Sub -> Add; constant: 1.5 -> 2.5; arithmetic: Mult -> Add; arithmetic: Mult -> Add"
+      }
+    },
+    {
+      "path": "evals/corpus/readings.py",
+      "outcome": "refactored",
+      "detail": "dry run: would apply (17 -> 12)",
+      "provider": "mock",
+      "model": "deterministic-rewrites",
+      "lines_before": 45,
+      "lines_after": 27,
+      "complexity_before": 17,
+      "complexity_after": 12,
+      "tests_generated": 25,
+      "safety_net_passed": true,
+      "mutation": {
+        "total": 12,
+        "killed": 12,
+        "score": 1.0,
+        "survivors": []
+      },
+      "verification_passed": true,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0
+      },
+      "wall_time_s": 2.037,
+      "evidence": {}
+    },
+    {
+      "path": "evals/corpus/textutil.py",
+      "outcome": "skipped_no_improvement",
+      "detail": "complexity did not drop (13 -> 13); nothing worth a branch",
+      "provider": "mock",
+      "model": "deterministic-rewrites",
+      "lines_before": 40,
+      "lines_after": 28,
+      "complexity_before": 13,
+      "complexity_after": 13,
+      "tests_generated": 25,
+      "safety_net_passed": true,
+      "mutation": {
+        "total": 6,
+        "killed": 6,
+        "score": 1.0,
+        "survivors": []
+      },
+      "verification_passed": true,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0
+      },
+      "wall_time_s": 1.162,
+      "evidence": {}
+    }
+  ]
+}

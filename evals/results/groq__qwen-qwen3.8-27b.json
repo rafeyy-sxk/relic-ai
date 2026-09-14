@@ -1,0 +1,232 @@
+{
+  "version": 1,
+  "provider": "groq",
+  "model": "qwen/qwen3.8-27b",
+  "run_at": "2026-09-14T15:06:14.386226+00:00",
+  "corpus": "evals/corpus",
+  "corpus_files": 8,
+  "wall_time_s": 530.051,
+  "usage": {
+    "prompt_tokens": 9405,
+    "completion_tokens": 11596,
+    "total_tokens": 21001
+  },
+  "results": [
+    {
+      "path": "evals/corpus/billing.py",
+      "outcome": "skipped_safety_net",
+      "detail": "generated tests do not pass on the original (34 collected, 3 failed (failed))",
+      "provider": "groq",
+      "model": "qwen/qwen3.8-27b",
+      "lines_before": 36,
+      "lines_after": 0,
+      "complexity_before": 11,
+      "complexity_after": 0,
+      "tests_generated": 34,
+      "safety_net_passed": false,
+      "mutation": null,
+      "verification_passed": false,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 715,
+        "completion_tokens": 1224,
+        "total_tokens": 1939
+      },
+      "wall_time_s": 6.645,
+      "evidence": {
+        "safety_net_output": ".....FF...................F.......                                       [100%]\n=================================== FAILURES ===================================\n_______________________ test_line_total_negative_values ________________________\ntest_billing.py:33: in test_line_total_negative_values\n    assert billing.line_total([-1, 2], [3, 4]) == -11\nE   assert 5 == -11\nE    +  where 5 = <function line_total at 0x10920b2e0>([-1, 2], [3, 4])\nE    +    where <function line_total at 0x10920b2e0> = billing.line_total\n________________ test_line_total_lengths_mismatch_longer_prices ________________\ntest_billing.py:38: in test_line_total_lengths_mismatch_longer_prices\n    assert billing.line_total([1, 2, 3], [10]) == 10\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nbilling.py:7: in line_total\n    total = total + prices[i] * quantities[i]\n                                ^^^^^^^^^^^^^\nE   IndexError: list index out of range\n__________________________ test_invoice_total_floats ___________________________\ntest_billing.py:132: in test_invoice_total_floats\n    assert billing.invoice_total([1.5], [2], 10, 5) == pytest.approx(2.97)\nE   assert 2.835 == 2.97 \u00b1 3.0e-06\nE     \nE     comparison failed\nE     Obtained: 2.835\nE     Expected: 2.97 \u00b1 3.0e-06\n=========================== short test summary info ============================\nFAILED test_billing.py::test_line_total_negative_values - assert 5 == -11\nFAILED test_billing.py::test_line_total_lengths_mismatch_longer_prices - Inde...\nFAILED test_billing.py::test_invoice_total_floats - assert 2.835 == 2.97 \u00b1 3....\n3 failed, 31 passed in 0.02s"
+      }
+    },
+    {
+      "path": "evals/corpus/gradebook.py",
+      "outcome": "refactored",
+      "detail": "dry run: would apply (18 -> 15)",
+      "provider": "groq",
+      "model": "qwen/qwen3.8-27b",
+      "lines_before": 43,
+      "lines_after": 46,
+      "complexity_before": 18,
+      "complexity_after": 15,
+      "tests_generated": 0,
+      "safety_net_passed": true,
+      "mutation": {
+        "total": 12,
+        "killed": 12,
+        "score": 1.0,
+        "survivors": []
+      },
+      "verification_passed": true,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 1505,
+        "completion_tokens": 2500,
+        "total_tokens": 4005
+      },
+      "wall_time_s": 80.253,
+      "evidence": {}
+    },
+    {
+      "path": "evals/corpus/inventory.py",
+      "outcome": "refactored",
+      "detail": "dry run: would apply (15 -> 11)",
+      "provider": "groq",
+      "model": "qwen/qwen3.8-27b",
+      "lines_before": 37,
+      "lines_after": 35,
+      "complexity_before": 15,
+      "complexity_after": 11,
+      "tests_generated": 23,
+      "safety_net_passed": true,
+      "mutation": {
+        "total": 8,
+        "killed": 8,
+        "score": 1.0,
+        "survivors": []
+      },
+      "verification_passed": true,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 1418,
+        "completion_tokens": 1400,
+        "total_tokens": 2818
+      },
+      "wall_time_s": 68.928,
+      "evidence": {}
+    },
+    {
+      "path": "evals/corpus/logstats.py",
+      "outcome": "refactored",
+      "detail": "dry run: would apply (12 -> 10)",
+      "provider": "groq",
+      "model": "qwen/qwen3.8-27b",
+      "lines_before": 36,
+      "lines_after": 25,
+      "complexity_before": 12,
+      "complexity_after": 10,
+      "tests_generated": 25,
+      "safety_net_passed": true,
+      "mutation": {
+        "total": 8,
+        "killed": 8,
+        "score": 1.0,
+        "survivors": []
+      },
+      "verification_passed": true,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 1357,
+        "completion_tokens": 1091,
+        "total_tokens": 2448
+      },
+      "wall_time_s": 50.458,
+      "evidence": {}
+    },
+    {
+      "path": "evals/corpus/orders.py",
+      "outcome": "refactored",
+      "detail": "dry run: would apply (14 -> 13)",
+      "provider": "groq",
+      "model": "qwen/qwen3.8-27b",
+      "lines_before": 41,
+      "lines_after": 66,
+      "complexity_before": 14,
+      "complexity_after": 13,
+      "tests_generated": 0,
+      "safety_net_passed": true,
+      "mutation": {
+        "total": 12,
+        "killed": 12,
+        "score": 1.0,
+        "survivors": []
+      },
+      "verification_passed": true,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 1430,
+        "completion_tokens": 2000,
+        "total_tokens": 3430
+      },
+      "wall_time_s": 131.466,
+      "evidence": {}
+    },
+    {
+      "path": "evals/corpus/payroll.py",
+      "outcome": "refactored",
+      "detail": "dry run: would apply (14 -> 11)",
+      "provider": "groq",
+      "model": "qwen/qwen3.8-27b",
+      "lines_before": 45,
+      "lines_after": 39,
+      "complexity_before": 14,
+      "complexity_after": 11,
+      "tests_generated": 44,
+      "safety_net_passed": true,
+      "mutation": {
+        "total": 12,
+        "killed": 12,
+        "score": 1.0,
+        "survivors": []
+      },
+      "verification_passed": true,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 1517,
+        "completion_tokens": 1973,
+        "total_tokens": 3490
+      },
+      "wall_time_s": 100.138,
+      "evidence": {}
+    },
+    {
+      "path": "evals/corpus/readings.py",
+      "outcome": "refactored",
+      "detail": "dry run: would apply (17 -> 12)",
+      "provider": "groq",
+      "model": "qwen/qwen3.8-27b",
+      "lines_before": 45,
+      "lines_after": 36,
+      "complexity_before": 17,
+      "complexity_after": 12,
+      "tests_generated": 32,
+      "safety_net_passed": true,
+      "mutation": {
+        "total": 12,
+        "killed": 12,
+        "score": 1.0,
+        "survivors": []
+      },
+      "verification_passed": true,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 1463,
+        "completion_tokens": 1408,
+        "total_tokens": 2871
+      },
+      "wall_time_s": 48.469,
+      "evidence": {}
+    },
+    {
+      "path": "evals/corpus/textutil.py",
+      "outcome": "error",
+      "detail": "test generation failed: groq call failed: HTTP 429: Request too large for model `qwen/qwen3.8-27b` in organization `org_01kkwj6rjsed1sp98bq69nxrs8` service tier `on_demand` on output tokens per minute (OTPM): Limit 1000, Requested 1044. The request's expected output tokens exceed the enforced limit; reduce max_tokens (or the request's expected output) and try again. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing",
+      "provider": "groq",
+      "model": "qwen/qwen3.8-27b",
+      "lines_before": 0,
+      "lines_after": 0,
+      "complexity_before": 0,
+      "complexity_after": 0,
+      "tests_generated": 0,
+      "safety_net_passed": false,
+      "mutation": null,
+      "verification_passed": false,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0
+      },
+      "wall_time_s": 43.694,
+      "evidence": {}
+    }
+  ]
+}

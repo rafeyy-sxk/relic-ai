@@ -1,4 +1,9 @@
-# Relic configuration. Committed; secrets live in .env, never here.
+# Relic configuration. Secrets live in .env, never here.
+#
+# Relic rewrites this file when the scorecard retires a provider, and a TOML
+# writer cannot keep comments, so anything you add here is lost on that write.
+# The reasoning behind any `enabled = false` below is in its `decisions` list;
+# `relic scorecard --why <provider>` prints it back.
 
 [run]
 max_files = 5
@@ -9,21 +14,19 @@ test_timeout_seconds = 120
 max_file_lines = 400
 min_complexity = 5
 exclude = [
-  ".git",
-  ".venv",
-  "venv",
-  "node_modules",
-  "build",
-  "dist",
-  "__pycache__",
-  "migrations",
-  "tests",
-  "evals/corpus",
+    ".git",
+    ".venv",
+    "venv",
+    "node_modules",
+    "build",
+    "dist",
+    "__pycache__",
+    "migrations",
+    "tests",
+    "evals/corpus",
 ]
 
 [guards]
-# A generated suite that kills fewer than this share of planted defects is
-# treated as decorative and the file is left alone.
 min_mutation_score = 0.7
 max_mutants = 12
 require_complexity_drop = true
@@ -31,27 +34,34 @@ require_complexity_drop = true
 [eval]
 corpus_dir = "evals/corpus"
 results_dir = "evals/results"
-# A provider below min_success_rate over at least min_samples corpus files is
-# switched off here automatically, with the evidence appended under its table.
 min_success_rate = 0.6
 min_samples = 4
 
-# Adding a model is one file in src/relic/providers/ and one table here.
+[providers.anthropic]
+enabled = false
+
 [providers.groq]
 enabled = true
 model = "openai/gpt-oss-120b"
 
 [providers.mock]
-enabled = true
-
-[providers.anthropic]
 enabled = false
+model = "deterministic-rewrites"
 
-[providers.openai]
+[[providers.mock.decisions]]
+date = "2026-09-14"
+action = "disabled"
+metric = "success_rate"
+value = 0.25
+threshold = 0.6
+samples = 8
+reason = "best model deterministic-rewrites: 2 of 8 corpus files cleared every gate (25%), below the 60% threshold."
+
+[providers.mock-naive]
 enabled = false
 
 [providers.ollama]
 enabled = false
 
-[providers."mock-naive"]
+[providers.openai]
 enabled = false

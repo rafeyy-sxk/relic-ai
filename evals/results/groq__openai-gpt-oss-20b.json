@@ -1,0 +1,206 @@
+{
+  "version": 1,
+  "provider": "groq",
+  "model": "openai/gpt-oss-20b",
+  "run_at": "2026-09-14T14:57:25.151270+00:00",
+  "corpus": "evals/corpus",
+  "corpus_files": 8,
+  "wall_time_s": 155.294,
+  "usage": {
+    "prompt_tokens": 1631,
+    "completion_tokens": 18154,
+    "total_tokens": 19785
+  },
+  "results": [
+    {
+      "path": "evals/corpus/billing.py",
+      "outcome": "error",
+      "detail": "test generation failed: groq call failed: HTTP 400: Tool choice is required, but model did not call a tool",
+      "provider": "groq",
+      "model": "openai/gpt-oss-20b",
+      "lines_before": 0,
+      "lines_after": 0,
+      "complexity_before": 0,
+      "complexity_after": 0,
+      "tests_generated": 0,
+      "safety_net_passed": false,
+      "mutation": null,
+      "verification_passed": false,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0
+      },
+      "wall_time_s": 9.859,
+      "evidence": {}
+    },
+    {
+      "path": "evals/corpus/gradebook.py",
+      "outcome": "skipped_safety_net",
+      "detail": "generated tests do not pass on the original (53 collected, 1 failed (failed))",
+      "provider": "groq",
+      "model": "openai/gpt-oss-20b",
+      "lines_before": 43,
+      "lines_after": 0,
+      "complexity_before": 18,
+      "complexity_after": 0,
+      "tests_generated": 37,
+      "safety_net_passed": false,
+      "mutation": null,
+      "verification_passed": false,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 560,
+        "completion_tokens": 7842,
+        "total_tokens": 8402
+      },
+      "wall_time_s": 10.38,
+      "evidence": {
+        "safety_net_output": "...................................F.................                    [100%]\n=================================== FAILURES ===================================\n___________________________ test_record_many_values ____________________________\ntest_gradebook.py:244: in test_record_many_values\n    assert gb.letter() == \"A\"\nE   AssertionError: assert 'F' == 'A'\nE     \nE     - A\nE     + F\n=========================== short test summary info ============================\nFAILED test_gradebook.py::test_record_many_values - AssertionError: assert 'F...\n1 failed, 52 passed in 0.03s"
+      }
+    },
+    {
+      "path": "evals/corpus/inventory.py",
+      "outcome": "error",
+      "detail": "test generation failed: groq call failed: HTTP 400: Failed to parse tool call arguments as JSON",
+      "provider": "groq",
+      "model": "openai/gpt-oss-20b",
+      "lines_before": 0,
+      "lines_after": 0,
+      "complexity_before": 0,
+      "complexity_after": 0,
+      "tests_generated": 0,
+      "safety_net_passed": false,
+      "mutation": null,
+      "verification_passed": false,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0
+      },
+      "wall_time_s": 16.409,
+      "evidence": {}
+    },
+    {
+      "path": "evals/corpus/logstats.py",
+      "outcome": "skipped_safety_net",
+      "detail": "generated tests do not pass on the original (22 collected, 2 failed (failed))",
+      "provider": "groq",
+      "model": "openai/gpt-oss-20b",
+      "lines_before": 36,
+      "lines_after": 0,
+      "complexity_before": 12,
+      "complexity_after": 0,
+      "tests_generated": 22,
+      "safety_net_passed": false,
+      "mutation": null,
+      "verification_passed": false,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 497,
+        "completion_tokens": 3269,
+        "total_tokens": 3766
+      },
+      "wall_time_s": 4.431,
+      "evidence": {
+        "safety_net_output": "...FF.................                                                   [100%]\n=================================== FAILURES ===================================\n_________________________ test_severities_none_in_list _________________________\ntest_logstats.py:42: in test_severities_none_in_list\n    logstats.severities([None])\nlogstats.py:7: in severities\n    if \":\" in line:\n       ^^^^^^^^^^^\nE   TypeError: argument of type 'NoneType' is not iterable\n__________________________ test_severities_non_string __________________________\ntest_logstats.py:48: in test_severities_non_string\n    logstats.severities([123])\nlogstats.py:7: in severities\n    if \":\" in line:\n       ^^^^^^^^^^^\nE   TypeError: argument of type 'int' is not iterable\n=========================== short test summary info ============================\nFAILED test_logstats.py::test_severities_none_in_list - TypeError: argument o...\nFAILED test_logstats.py::test_severities_non_string - TypeError: argument of ...\n2 failed, 20 passed in 0.02s"
+      }
+    },
+    {
+      "path": "evals/corpus/orders.py",
+      "outcome": "error",
+      "detail": "test generation failed: groq call failed: HTTP 400: Failed to parse tool call arguments as JSON",
+      "provider": "groq",
+      "model": "openai/gpt-oss-20b",
+      "lines_before": 0,
+      "lines_after": 0,
+      "complexity_before": 0,
+      "complexity_after": 0,
+      "tests_generated": 0,
+      "safety_net_passed": false,
+      "mutation": null,
+      "verification_passed": false,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0
+      },
+      "wall_time_s": 17.89,
+      "evidence": {}
+    },
+    {
+      "path": "evals/corpus/payroll.py",
+      "outcome": "skipped_safety_net",
+      "detail": "generated tests do not pass on the original (23 collected, 1 failed (failed))",
+      "provider": "groq",
+      "model": "openai/gpt-oss-20b",
+      "lines_before": 45,
+      "lines_after": 0,
+      "complexity_before": 14,
+      "complexity_after": 0,
+      "tests_generated": 23,
+      "safety_net_passed": false,
+      "mutation": null,
+      "verification_passed": false,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 574,
+        "completion_tokens": 7043,
+        "total_tokens": 7617
+      },
+      "wall_time_s": 27.705,
+      "evidence": {
+        "safety_net_output": "................F......                                                  [100%]\n=================================== FAILURES ===================================\n_________________________ test_deduct_percent_between __________________________\ntest_payroll.py:108: in test_deduct_percent_between\n    assert payroll.deduct(100, 0.0001) == pytest.approx(99.999)\nE   assert 99.9999 == 99.999 \u00b1 1.0e-04\nE     \nE     comparison failed\nE     Obtained: 99.9999\nE     Expected: 99.999 \u00b1 1.0e-04\n=========================== short test summary info ============================\nFAILED test_payroll.py::test_deduct_percent_between - assert 99.9999 == 99.99...\n1 failed, 22 passed in 0.02s"
+      }
+    },
+    {
+      "path": "evals/corpus/readings.py",
+      "outcome": "error",
+      "detail": "test generation failed: groq call failed: HTTP 413: Request too large for model `openai/gpt-oss-20b` in organization `org_01kkwj6rjsed1sp98bq69nxrs8` service tier `on_demand` on tokens per minute (TPM): Limit 8000, Requested 8388, please reduce your message size and try again. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing",
+      "provider": "groq",
+      "model": "openai/gpt-oss-20b",
+      "lines_before": 0,
+      "lines_after": 0,
+      "complexity_before": 0,
+      "complexity_after": 0,
+      "tests_generated": 0,
+      "safety_net_passed": false,
+      "mutation": null,
+      "verification_passed": false,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0
+      },
+      "wall_time_s": 58.936,
+      "evidence": {}
+    },
+    {
+      "path": "evals/corpus/textutil.py",
+      "outcome": "error",
+      "detail": "test generation failed: groq call failed: HTTP 400: Tool choice is required, but model did not call a tool",
+      "provider": "groq",
+      "model": "openai/gpt-oss-20b",
+      "lines_before": 0,
+      "lines_after": 0,
+      "complexity_before": 0,
+      "complexity_after": 0,
+      "tests_generated": 0,
+      "safety_net_passed": false,
+      "mutation": null,
+      "verification_passed": false,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0
+      },
+      "wall_time_s": 9.685,
+      "evidence": {}
+    }
+  ]
+}

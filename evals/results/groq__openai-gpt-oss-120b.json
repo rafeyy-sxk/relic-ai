@@ -1,0 +1,238 @@
+{
+  "version": 1,
+  "provider": "groq",
+  "model": "openai/gpt-oss-120b",
+  "run_at": "2026-09-14T14:55:31.864085+00:00",
+  "corpus": "evals/corpus",
+  "corpus_files": 8,
+  "wall_time_s": 113.224,
+  "usage": {
+    "prompt_tokens": 6920,
+    "completion_tokens": 14005,
+    "total_tokens": 20925
+  },
+  "results": [
+    {
+      "path": "evals/corpus/billing.py",
+      "outcome": "skipped_verification",
+      "detail": "the safety net failed on the refactored file (13 collected, 1 failed (failed))",
+      "provider": "groq",
+      "model": "openai/gpt-oss-120b",
+      "lines_before": 36,
+      "lines_after": 68,
+      "complexity_before": 11,
+      "complexity_after": 8,
+      "tests_generated": 13,
+      "safety_net_passed": true,
+      "mutation": {
+        "total": 12,
+        "killed": 10,
+        "score": 0.8333,
+        "survivors": [
+          "constant: 0 -> 1",
+          "constant: 100 -> 101"
+        ]
+      },
+      "verification_passed": false,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 1049,
+        "completion_tokens": 1940,
+        "total_tokens": 2989
+      },
+      "wall_time_s": 7.894,
+      "evidence": {
+        "verification_output": "..F..........                                                            [100%]\n=================================== FAILURES ===================================\n__________________ test_line_total_mismatched_lengths_raises ___________________\ntest_billing.py:21: in test_line_total_mismatched_lengths_raises\n    with pytest.raises(IndexError):\n         ^^^^^^^^^^^^^^^^^^^^^^^^^\nE   Failed: DID NOT RAISE IndexError\n=========================== short test summary info ============================\nFAILED test_billing.py::test_line_total_mismatched_lengths_raises - Failed: D...\n1 failed, 12 passed in 0.02s"
+      }
+    },
+    {
+      "path": "evals/corpus/gradebook.py",
+      "outcome": "refactored",
+      "detail": "dry run: would apply (18 -> 15)",
+      "provider": "groq",
+      "model": "openai/gpt-oss-120b",
+      "lines_before": 43,
+      "lines_after": 96,
+      "complexity_before": 18,
+      "complexity_after": 15,
+      "tests_generated": 7,
+      "safety_net_passed": true,
+      "mutation": {
+        "total": 12,
+        "killed": 12,
+        "score": 1.0,
+        "survivors": []
+      },
+      "verification_passed": true,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 1113,
+        "completion_tokens": 2516,
+        "total_tokens": 3629
+      },
+      "wall_time_s": 9.88,
+      "evidence": {}
+    },
+    {
+      "path": "evals/corpus/inventory.py",
+      "outcome": "refactored",
+      "detail": "dry run: would apply (15 -> 10)",
+      "provider": "groq",
+      "model": "openai/gpt-oss-120b",
+      "lines_before": 37,
+      "lines_after": 64,
+      "complexity_before": 15,
+      "complexity_after": 10,
+      "tests_generated": 6,
+      "safety_net_passed": true,
+      "mutation": {
+        "total": 8,
+        "killed": 8,
+        "score": 1.0,
+        "survivors": []
+      },
+      "verification_passed": true,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 1050,
+        "completion_tokens": 2359,
+        "total_tokens": 3409
+      },
+      "wall_time_s": 8.743,
+      "evidence": {}
+    },
+    {
+      "path": "evals/corpus/logstats.py",
+      "outcome": "skipped_safety_net",
+      "detail": "generated tests do not pass on the original (10 collected, 1 failed (failed))",
+      "provider": "groq",
+      "model": "openai/gpt-oss-120b",
+      "lines_before": 36,
+      "lines_after": 0,
+      "complexity_before": 12,
+      "complexity_after": 0,
+      "tests_generated": 10,
+      "safety_net_passed": false,
+      "mutation": null,
+      "verification_passed": false,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 497,
+        "completion_tokens": 742,
+        "total_tokens": 1239
+      },
+      "wall_time_s": 6.242,
+      "evidence": {
+        "safety_net_output": "..F.......                                                               [100%]\n=================================== FAILURES ===================================\n__________________________ test_count_errors_various ___________________________\ntest_logstats.py:42: in test_count_errors_various\n    assert logstats.count_errors(lines) == 3\nE   AssertionError: assert 4 == 3\nE    +  where 4 = <function count_errors at 0x107ab31a0>(['ERROR something happened', 'ERROR: something happened', 'error: lower case', 'INFO: all good', 'ERROR', 'WARNING: watch out', ...])\nE    +    where <function count_errors at 0x107ab31a0> = logstats.count_errors\n=========================== short test summary info ============================\nFAILED test_logstats.py::test_count_errors_various - AssertionError: assert 4...\n1 failed, 9 passed in 0.01s"
+      }
+    },
+    {
+      "path": "evals/corpus/orders.py",
+      "outcome": "refactored",
+      "detail": "dry run: would apply (14 -> 13)",
+      "provider": "groq",
+      "model": "openai/gpt-oss-120b",
+      "lines_before": 41,
+      "lines_after": 78,
+      "complexity_before": 14,
+      "complexity_after": 13,
+      "tests_generated": 5,
+      "safety_net_passed": true,
+      "mutation": {
+        "total": 12,
+        "killed": 11,
+        "score": 0.9167,
+        "survivors": [
+          "constant: 5 -> 6"
+        ]
+      },
+      "verification_passed": true,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 1050,
+        "completion_tokens": 2146,
+        "total_tokens": 3196
+      },
+      "wall_time_s": 29.355,
+      "evidence": {}
+    },
+    {
+      "path": "evals/corpus/payroll.py",
+      "outcome": "skipped_safety_net",
+      "detail": "generated tests do not pass on the original (29 collected, 1 failed (failed))",
+      "provider": "groq",
+      "model": "openai/gpt-oss-120b",
+      "lines_before": 45,
+      "lines_after": 0,
+      "complexity_before": 14,
+      "complexity_after": 0,
+      "tests_generated": 8,
+      "safety_net_passed": false,
+      "mutation": null,
+      "verification_passed": false,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 574,
+        "completion_tokens": 1350,
+        "total_tokens": 1924
+      },
+      "wall_time_s": 5.644,
+      "evidence": {
+        "safety_net_output": "............................F                                            [100%]\n=================================== FAILURES ===================================\n______________________ test_deduct[123.45-12.5-108.0375] _______________________\ntest_payroll.py:92: in test_deduct\n    assert result == pytest.approx(expected)\nE   assert 108.01875 == 108.0375 \u00b1 1.1e-04\nE     \nE     comparison failed\nE     Obtained: 108.01875\nE     Expected: 108.0375 \u00b1 1.1e-04\n=========================== short test summary info ============================\nFAILED test_payroll.py::test_deduct[123.45-12.5-108.0375] - assert 108.01875 ...\n1 failed, 28 passed in 0.02s"
+      }
+    },
+    {
+      "path": "evals/corpus/readings.py",
+      "outcome": "refactored",
+      "detail": "dry run: would apply (17 -> 12)",
+      "provider": "groq",
+      "model": "openai/gpt-oss-120b",
+      "lines_before": 45,
+      "lines_after": 84,
+      "complexity_before": 17,
+      "complexity_after": 12,
+      "tests_generated": 17,
+      "safety_net_passed": true,
+      "mutation": {
+        "total": 12,
+        "killed": 12,
+        "score": 1.0,
+        "survivors": []
+      },
+      "verification_passed": true,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 1085,
+        "completion_tokens": 1958,
+        "total_tokens": 3043
+      },
+      "wall_time_s": 17.165,
+      "evidence": {}
+    },
+    {
+      "path": "evals/corpus/textutil.py",
+      "outcome": "skipped_safety_net",
+      "detail": "generated tests do not pass on the original (26 collected, 1 failed (failed))",
+      "provider": "groq",
+      "model": "openai/gpt-oss-120b",
+      "lines_before": 40,
+      "lines_after": 0,
+      "complexity_before": 13,
+      "complexity_after": 0,
+      "tests_generated": 5,
+      "safety_net_passed": false,
+      "mutation": null,
+      "verification_passed": false,
+      "branch": null,
+      "usage": {
+        "prompt_tokens": 502,
+        "completion_tokens": 994,
+        "total_tokens": 1496
+      },
+      "wall_time_s": 28.3,
+      "evidence": {
+        "safety_net_output": "....F.....................                                               [100%]\n=================================== FAILURES ===================================\n___________ test_word_lengths[punctuation! should, stay?-expected4] ____________\ntest_textutil.py:15: in test_word_lengths\n    assert textutil.word_lengths(input_text) == expected\nE   assert [12, 7, 5] == [12, 6, 5]\nE     \nE     At index 1 diff: 7 != 6\nE     Use -v to get more diff\n=========================== short test summary info ============================\nFAILED test_textutil.py::test_word_lengths[punctuation! should, stay?-expected4]\n1 failed, 25 passed in 0.02s"
+      }
+    }
+  ]
+}
