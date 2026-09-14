@@ -608,7 +608,7 @@ src/relic/
 
 ## See also
 
-**[print-ready-agent](https://github.com/rafeyy-sxk)** — the same
+**print-ready-agent** *(link to follow)* — the same
 build-an-agent-and-measure-it idea in **Go**, with a **TypeScript** client, a
 **GraphQL** API, **Postgres** for state, deployed on **Cloud Run**. Relic is
 Python and stays Python; that repo is the Go and TypeScript half.
