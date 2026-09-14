@@ -138,8 +138,19 @@ class _Rewriter(ast.NodeTransformer):
         """
         if not self.naive and not _is_zero(seed_value):
             return None
-        statement = loop.body[0] if self.naive and loop.body else _single(loop.body)
-        increment = _accumulated_expr(statement, name.id)
+        if self.naive:
+            # Precondition skipped: any accumulation anywhere in the body is
+            # folded, so sibling statements in that body are discarded.
+            increment = next(
+                (
+                    found
+                    for statement in loop.body
+                    if (found := _accumulated_expr(statement, name.id)) is not None
+                ),
+                None,
+            )
+        else:
+            increment = _accumulated_expr(_single(loop.body), name.id)
         if increment is None:
             return None
         self.applied.append("naive-sum" if self.naive else "sum-accumulator")
