@@ -6,12 +6,13 @@ class Inventory:
         self.name = name
         self.counts = []
         self.reorder_level = 5
+        self.opening_stock = 12
 
     def receive(self, quantity):
         self.counts.append(quantity)
 
     def on_hand(self):
-        total = 0
+        total = self.opening_stock
         for c in self.counts:
             total += c
         return total

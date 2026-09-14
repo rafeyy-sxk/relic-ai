@@ -11,11 +11,13 @@ from relic.providers.base import CompletionRequest, Task, Tool
 
 MAX_SOURCE_CHARS = 24_000
 
-# Both schemas carry only fields the pipeline actually reads. An earlier version
-# also asked for a test_count, which is derivable from the code and was not used
-# for anything; smaller models sent null for it and the API rejected the whole
-# call with "expected integer, but got null". Every optional field in a tool
-# schema is a way for a weaker model to fail, so there are none.
+# Only `code` is required, in both schemas, because only `code` is load-bearing.
+# Two live failures taught this. A `test_count` field the pipeline never used
+# was rejected as "expected integer, but got null" when a small model sent null
+# for it. A required `summary` was rejected as "missing properties: 'summary'"
+# when a model returned perfectly good code without one. Both cost the whole
+# file. Every non-essential field in a tool schema is one more way for a model
+# to fail on something that did not matter.
 TESTGEN_TOOL = Tool(
     name="submit_tests",
     description="Submit a complete pytest module that pins the current behaviour of the source.",
@@ -46,7 +48,7 @@ REFACTOR_TOOL = Tool(
                 "description": "One or two sentences on what changed and why.",
             },
         },
-        "required": ["code", "summary"],
+        "required": ["code"],
     },
 )
 

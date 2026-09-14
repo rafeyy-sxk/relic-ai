@@ -24,6 +24,15 @@ from relic.models import DEFAULT_MIN_MUTATION_SCORE
 CONFIG_FILENAME = "relic.toml"
 ENV_FILENAME = ".env"
 
+GENERATED_HEADER = """\
+# Relic configuration. Secrets live in .env, never here.
+#
+# Relic rewrites this file when the scorecard retires a provider, and a TOML
+# writer cannot keep comments, so anything you add here is lost on that write.
+# The reasoning behind any `enabled = false` below is in its `decisions` list;
+# `relic scorecard --why <provider>` prints it back.
+"""
+
 
 @dataclass(frozen=True)
 class RunConfig:
@@ -139,9 +148,15 @@ class Config:
         }
 
     def save(self) -> None:
-        """Write the config back, creating parent directories as needed."""
+        """Write the config back, creating parent directories as needed.
+
+        A TOML writer cannot preserve comments, so a machine write drops any
+        that were in the file. Rather than do that silently, every written file
+        carries a header saying what rewrote it and where the reasoning is.
+        """
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(tomli_w.dumps(self.to_dict()), encoding="utf-8")
+        body = tomli_w.dumps(self.to_dict())
+        self.path.write_text(f"{GENERATED_HEADER}\n{body}", encoding="utf-8")
 
 
 def _section(data: dict[str, Any], key: str) -> dict[str, Any]:

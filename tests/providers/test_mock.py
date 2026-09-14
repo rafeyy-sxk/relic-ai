@@ -74,9 +74,9 @@ def test_an_unknown_task_is_rejected() -> None:
         provider.complete(request)
 
 
-def test_both_task_tools_declare_only_arguments_the_pipeline_reads() -> None:
-    """Every optional field in a tool schema is a way for a weaker model to fail."""
-    assert REFACTOR_TOOL.required_keys() == ("code", "summary")
+def test_only_the_load_bearing_argument_is_required() -> None:
+    """A required field a model omits is a hard 400 that loses the whole file."""
+    assert REFACTOR_TOOL.required_keys() == ("code",)
     assert TESTGEN_TOOL.required_keys() == ("code",)
     assert set(TESTGEN_TOOL.parameters["properties"]) == {"code"}
     assert set(REFACTOR_TOOL.parameters["properties"]) == {"code", "summary"}

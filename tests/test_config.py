@@ -119,6 +119,17 @@ def test_saving_creates_the_directory(tmp_path: Path) -> None:
     assert "min_mutation_score" in config.path.read_text()
 
 
+def test_a_written_config_says_that_relic_wrote_it(tmp_path: Path) -> None:
+    """A TOML writer cannot keep comments, so it should not drop them silently."""
+    config = Config(path=tmp_path / "relic.toml")
+    config.save()
+    text = config.path.read_text()
+    assert text.startswith("# Relic configuration")
+    assert "Relic rewrites this file" in text
+    assert "scorecard --why" in text
+    assert load_config(config.path).run.max_files == 5, "the header does not break parsing"
+
+
 def test_an_empty_provider_entry_is_written_without_empty_keys(tmp_path: Path) -> None:
     config = Config(path=tmp_path / "relic.toml", providers={"mock": ProviderConfig(name="mock")})
     config.save()
